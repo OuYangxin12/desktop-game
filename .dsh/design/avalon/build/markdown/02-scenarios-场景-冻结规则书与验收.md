@@ -1,0 +1,98 @@
+### 2. 场景、冻结规则书与验收
+
+#### 2.1 5 人极简阿瓦隆冻结规则书（wp.0-avalon-spec）
+
+**5 人极简阿瓦隆冻结规则口径**
+
+5 个座位编号为 `seat-1` 至 `seat-5`（顺时针顺序），开局按可复现种子 `seed` 随机分配真人座位（真人可能成为任意一种角色）与 5 个角色：3 蓝方（`merlin` 梅林 1 人 + `loyal_servant` 忠臣 2 人）对 2 红方（`assassin` 刺客 1 人 + `minion` 爪牙 1 人）。首轮初始队长固定为 `seat-1`（`leaderIndex = 0`），`seed` 仅负责真人座位、角色分配及 E1 规定的合法目标兜底选择。
+
+队长轮换直接断言规则：`leaderIndex` 仅在两种情况下且每次仅递增 1（`(leaderIndex + 1) % 5`）：（1）`TEAM_VOTE` 否决且 `rejectStreak < 5` 时；（2）`MISSION_EXECUTION` 完成且未触发 `ASSASSINATION` 或 `GAME_OVER` 时。其余任何阶段切换均不得改变 `leaderIndex`。
+
+5 轮任务所需出征人数固定为 `[2, 3, 2, 3, 3]`，任意一轮出现 1 票及以上任务失败即判该轮任务失败。每轮流程为：队长提议队伍（`TEAM_PROPOSAL`）→ 顺序公开发言（`DISCUSSION`，由当前队长先陈述理由，再顺时针由其余 4 人各发言 1 轮，单次发言软上限 180 字、硬截断 300 字）→ 同步暗选公开亮票的组队投票（`TEAM_VOTE`，同意票严格 `>= 3` 通过，否则否决且 `rejectStreak += 1`；同一轮连续 5 次否决红方直胜）→ 仅出征队员参与的同步暗投任务执行（`MISSION_EXECUTION`，蓝方强制只能投成功，红方可选成功或失败，引擎洗牌后仅公布成功与失败总数）。
+
+胜负与终局边界：红方先赢 3 次任务直接进入 `GAME_OVER` 判红方胜（不进入刺杀）；蓝方先赢 3 次任务进入刺杀阶段（`ASSASSINATION`），爪牙先公开给出 1 次简短建议，再由刺客公开指认 1 名合法蓝方座位，指中梅林则红方反胜，否则蓝方胜。进入 `GAME_OVER` 后，引擎仅向 GM（用于终局播报）和本地前端终局页公开 5 人底牌与每轮任务汇总，不再向其他 AI Session 广播底牌，且 M1 严禁向玩家界面暴露任何 AI 的 `privateThought`。
+
+**同步暗选封闭票仓口径**
+
+在 `TEAM_VOTE` 与 `MISSION_EXECUTION` 阶段，所有应投参与者提交完成前，票仓处于封闭状态：任何参与者（真人、AI、GM）均不得读取或被注入其他参与者当次的已提交选择、fallback 结果或 `privateThought`。无论底层 AI 并发还是串行执行，引擎必须向所有同轮参与者传入同一份投票前冻结快照，并拒绝重复提交与提前读仓请求。收齐后，`TEAM_VOTE` 一次性公开全部 5 人票型；`MISSION_EXECUTION` 洗牌后仅公开成功票数与失败票数，永不公开单个队员投票明细。
+
+**自定义模型配置口径**
+
+用户可自由配置至少 1 套模型档案（提供方、Base URL、模型名、API Key、可选最大输出长度与超时），并支持设置全局默认模型或按角色（GM 与各 AI 座位）覆盖；密钥仅保存在本地受保护配置或环境变量中，严禁写入对局事件日志、DSH 会话 JSONL 文件、复盘文件或前端报错。
+
+下表冻结 5 人阿瓦隆的全部 9 个确定性状态（7 个正常阶段 + 1 个可恢复技术中断态 + 1 个不可逆技术中止终态）及转换规则：
+
+| 阶段 | 合法执行方 | 输入行动与校验 | 下一阶段转换条件 |
+| --- | --- | --- | --- |
+| `SETUP` | 引擎自动 + GM 开场 | 按 `seed` 分配真人座位与 5 角色并下发私密视野卡；GM 仅获公开开场指令 | 进入 `TEAM_PROPOSAL`（`questRound=1, rejectStreak=0, leaderIndex=0` 即 `seat-1`） |
+| `TEAM_PROPOSAL` | 当前队长 `seat[leaderIndex]`（真人或 AI） | 提交无重复合法座位 `proposedTeam`，长度等于 `[2,3,2,3,3][questRound-1]` | 合法进入 `DISCUSSION`；非法按 E1 区分真人/AI 处理 |
+| `DISCUSSION` | 队长先发言，其余 4 人顺时针各 1 轮 | AI 提交 `{ privateThought, publicSpeech }`，真人提交公开发言；均硬截断 300 字 | 5 人发言完毕进入 `TEAM_VOTE`（不改 `leaderIndex`） |
+| `TEAM_VOTE` | 全部 5 名玩家同步暗选 | 封闭票仓收齐 5 份 `approve \| reject` 后一次性公开 5 人票型 | `approve >= 3` 进入 `MISSION_EXECUTION`（不改 `leaderIndex`）；否则 `rejectStreak += 1`，达 5 判红方胜入 `GAME_OVER`，未满 5 则 `leaderIndex = (leaderIndex+1)%5` 回 `TEAM_PROPOSAL` |
+| `MISSION_EXECUTION` | 仅 `proposedTeam` 出征队员 | 封闭票仓收齐暗投 `success \| fail`（蓝方禁投 `fail`，按 E2 区分真人/AI 处理）；洗牌后只公开成功与失败总数 | `failCount >= 1` 记红方胜 1 轮，否则记蓝方胜 1 轮；红方满 3 胜入 `GAME_OVER`；蓝方满 3 胜入 `ASSASSINATION`；否则 `questRound += 1`、`rejectStreak=0`、`leaderIndex = (leaderIndex+1)%5` 回 `TEAM_PROPOSAL` |
+| `ASSASSINATION` | 爪牙公开建议 1 次 → 刺客公开指认（真人或 AI） | 爪牙简短表态后，刺客提交 1 名合法蓝方座位 `targetSeat`（非法按 E7 处理） | 命中梅林判红方反胜，否则判蓝方胜，进入 `GAME_OVER` |
+| `GAME_OVER` | 引擎解锁底牌 + GM 终局播报 | 仅向 GM 与本地前端终局页公开 5 人底牌与每轮任务汇总，不向其他 AI 广播，M1 不向前端暴露 `privateThought` | 正常不可逆终态，保留服务端完整审计日志 |
+| `PAUSED_TECH_ERROR` | 引擎触发（E9），等待真人抉择 | 记录触发前的权威快照 `lastCommittedSeq`、被中断阶段 `suspendedPhase` 与 `stepSeq`；保留历史计数 `auditFallbackTotal` | 真人选“重试失败回合”且 `techResumeCount < 3`：`techResumeCount += 1`、重置触发窗口计数 `windowFallbackCount = 0`，从 `lastCommittedSeq` 恢复至 `suspendedPhase` 重跑该失败步骤；若 `techResumeCount >= 3` 仍触发 E9 或真人选“结束并重开”，转入不可逆终态 `ABORTED_TECH_ERROR` |
+| `ABORTED_TECH_ERROR` | 引擎终结（用户放弃或超 3 次手动恢复上限） | 写入 `outcome = 'aborted_technical'`，不计入蓝/红阵营胜负，亦不计入有效对局胜率 | 不可逆技术中止终态，释放本局会话，仅允许新建对局 |
+
+角色开局视野、权限与真人全角色交互矩阵冻结如下：
+
+| 角色/实体 | 阵营 | 开局私密视野 | 任务阶段可选牌 | 真人扮演时的专属交互 | 终局前可见他人私密思考 |
+| --- | --- | --- | --- | --- | --- |
+| `merlin`（梅林） | 蓝方 | 红方全部座位列表（不区分刺客与爪牙） | 仅 `success`（前端禁选失败） | 当队长选出征名单、公开发言、组队投票、出征仅可点任务成功 | 否 |
+| `loyal_servant`（忠臣 ×2） | 蓝方 | 仅自身身份 | 仅 `success`（前端禁选失败） | 当队长选出征名单、公开发言、组队投票、出征仅可点任务成功 | 否 |
+| `assassin`（刺客） | 红方 | 红方队友座位（`minion`） | `success` 或 `fail` | 常规行动外，进入 `ASSASSINATION` 后阅读爪牙建议并从合法蓝方列表中点选刺杀目标 | 否 |
+| `minion`（爪牙） | 红方 | 红方队友座位（`assassin`） | `success` 或 `fail` | 常规行动外，进入 `ASSASSINATION` 后可提交 1 次公开刺杀建议供刺客参考 | 否 |
+| `gm`（主持人） | 中立 | 无（盲态，仅看公开事件与阶段摘要） | 不参与 | 由 AI 担任，不分配给真人 | 否 |
+
+异常处理与降级规则（E1 至 E9）严格区分“真人拒收重输”与“AI 有界重试 + 降级中止”：
+
+| 检查 | 规则 |
+| --- | --- |
+| E1 队长提议队伍人数错误、含重复座位或越界座位 ID | 真人队长：前端控件限制合法人数与唯一性，服务端二次校验拒绝并返回提示，允许真人修改重交，严禁代做决定。AI 队长：带错误码重试最多 2 次；仍失败按 hash(seed, stepSeq) 确定性选取合法出征组合，计入 fallback 计数并检查 E9。 |
+| E2 蓝方玩家（梅林或忠臣）尝试提交任务失败牌 | 真人蓝方：前端禁用失败按钮，服务端收到非法 fail 直接拒绝（ERR_GOOD_CANNOT_FAIL）要求重新提交，严禁静默代改。AI 蓝方：拒绝并重试最多 1 次；仍违规强制落盘 success、记录违规告警、计入 fallback 计数并检查 E9。 |
+| E3 AI 输出非合法 JSON、缺少必填字段或枚举越界（仅 AI） | 返回结构校验错误并重试最多 2 次；仍失败执行阶段安全兜底（发言兜底“本轮我先保留意见，继续观察”，组队投票兜底 reject，任务投票安全兜底 success），计入 fallback 计数并检查 E9。 |
+| E4 组队投票边界与弃权处理 | 真人玩家界面必须显式选择同意或反对，不提供弃权也不自动代投；5 人局严格按 approve >= 3 通过、<= 2 否决，天然无平票。仅 AI 超时或格式兜底时计为 reject 并计入 fallback 计数。 |
+| E5 单次 AI 模型调用超时（默认 45s，可配）或网络/限流报错 | 退避重试最多 2 次；仍失败按当前阶段走 E3 兜底（若在 ASSASSINATION 阶段则直接触发 E9），记录 agent_timeout_fallback 事件并计入 fallback 计数。 |
+| E6 发言超长与 GM 剧透风险 | 真人与 AI 公开发言统一由引擎按 300 字硬截断（前端给真人展示字数提示）；GM 在 GAME_OVER 前严格保持盲态（inv.gm-blind）。 |
+| E7 刺客指认红方自己、队友或不存在座位 | 真人刺客：前端仅列出合法蓝方目标，服务端拒绝非法目标并允许真人重新选择，严禁代为刺杀。AI 刺客：拒绝并重试最多 2 次；仍失败严禁系统替刺客选固定座位决定胜负，直接触发 E9 降级中止。 |
+| E8 真人等待期或 AI 运行期刷新页面、断线重连与重复提交 | 每次权威事件追加即落盘本地存储；服务端按 (matchId, phase, stepSeq, seatId) 维护提交幂等锁与在途回合锁。无论刷新发生在真人等待操作期还是 AI 思考期，重连均精确还原实时状态，重复提交返回幂等拒绝码（ERR_DUPLICATE_SUBMISSION），绝不重复投票或重复推进阶段。 |
+| E9 降级对局中断与恢复规则（防止技术故障替玩家决定胜负） | 满足以下任一条件立即暂停推进并进入可恢复态 PAUSED_TECH_ERROR（不提交本次失败步骤，保留触发前最后已提交权威快照 lastCommittedSeq、suspendedPhase 与 stepSeq）：（1）单 AI 座位在当前恢复窗口内 fallback >= 2；（2）全桌 AI 在当前恢复窗口内累计 fallback >= 3；（3）ASSASSINATION 决胜阶段 AI 重试耗尽。历史总计数 auditFallbackTotal 始终保留用于审计；若真人选择“重试失败回合”且本局手动恢复次数 techResumeCount < 3，则 techResumeCount += 1、重置当前窗口计数 windowFallbackCount = 0，从 lastCommittedSeq 回到 suspendedPhase 重跑失败步骤；若已达 3 次恢复上限仍触发 E9 或真人选择“结束并重开”，转入不可逆终态 ABORTED_TECH_ERROR（outcome='aborted_technical'，不计蓝/红胜负）。 |
+
+M0 源码与隔离验证已证实：SDK 支持目录与进程隔离（`README.zh.md:41-85`）、`sdk-minimal` 可裁剪全部编程工具（`cordis.patch.yml:5-179`、`REPORT.md:24-34`）、单进程 Cordis 插件方案 A 在内存与多协议模型路由上全面优于多进程方案 B（`avalon-session-plugin.ts:34-75`），且需使用 Node v24.22.3 并编译原生文件锁 `system.node`（`package.json:7-10`、`REPORT.md:8-41`）。
+
+| 场景 | 原因 |
+| --- | --- |
+| 多人在线联机 | 首期只验证单人对抗/协作多 AI 的体验闭环，暂不引入联机同步与房间鉴权。 |
+| AI 直接调用宿主机 Shell 或读写本地代码 | 已通过裁剪补丁（f.spike-tool-strip）禁用全部文件与终端工具，消除安全与提示词干扰风险。 |
+| 使用宿主 ~/.dsh 配置运行游戏 | 严格遵守隔离口径 c.dsh-isolation，已由 tt.spec-dsh-smoke 实测验证宿主零改动。 |
+| 过滤角色在公屏上的自报身份或撒谎声称 | 梅林与红方合法掌握部分秘密，主动表水、暗示或撒谎属于阿瓦隆核心玩法；引擎只保证不越权注入未授权事件。 |
+
+| id | 假设（若不成立需回看设计） |
+| --- | --- |
+| a.dsh-multi-session | 【已在离线 Mock 验证】单 DSH 子进程通过自定义 Cordis 插件在 agent/created 钩子内按 Session 注入系统提示词与模型选择，可稳定隔离多角色上下文并较 3 进程方案节省 57% 内存（见 f.spike-mode-a）。若 5 角色并发压测出现异常，再评估按需拆池。 |
+| a.dsh-node-runtime | 【已验证】项目显式调用 /home/oyx/.nvm/versions/node/v24.22.3/bin 与 corepack pnpm 11.28.5 并执行 build:native-system 后，可完全脱离宿主默认 Shell 与 ~/.dsh 独立运行（见 f.spike-native-system）。 |
+| a.dsh-custom-model | 【离线双协议已验证，真实网关待实测】DSH 的 llm-deepseek-api-key（Messages 协议）与 llm-pi-ai（openai-completions 协议）已在同进程内完成多网关路由验证；真实第三方模型网关的格式稳定率与延迟将在用户配置测试模型后由 is.real-model-baseline 补测。 |
+
+#### 2.2 验收要求与追溯覆盖
+
+| id | 类别 | 指标 | 口径 / 目标 | 验证 |
+| --- | --- | --- | --- | --- |
+| r.dsh-isolation | IR 契约 | 通过系统级文件访问审计或隔离沙箱验证（且测试代码自身不读取真实宿主 ~/.dsh），DSH 子进程与测试对真实宿主 ~/.dsh 零读取、零修改，子进程环境变量严格使用显式白名单不透传宿主全量 process.env，上游源码仓库零污染 | 项目独立管理 DSH 运行时与隔离 dshHome，全程零读取、零修改、零依赖用户本机已安装的 dsh 环境与宿主凭据环境变量。 | tests/spec/dsh-isolation-smoke.test.ts |
+| r.avalon-rules | 正确性 | 定向用例矩阵 100% 通过且随机模拟至少 20 局 5 人阿瓦隆，阶段流转、队长轮换、出征人数、计票、第 4/5 次否决边界、刺杀梅林与 E1-E9 异常处理错误数为 0 | 确定性引擎完整且准确地执行 5 人极简阿瓦隆规则、真人全角色交互及 E1-E9 异常与降级中止规则。 | tests/spec/avalon-5p-rules.test.ts、tests/e2e/avalon-local-5games.test.ts |
+| r.visibility-isolation | 正确性 | 基于唯一金丝雀标记与精确输入快照的跨角色视野审计测试 100% 通过，任何未授权底牌、私密思考、未亮票选择与暗投明细在非授权上下文、终局前 GM 上下文、公屏、M1 玩家界面和错误日志中透传次数为 0 | 引擎强制隔离角色视野与封闭票仓，绝不把未授权事件注入任何接收方上下文或界面（角色基于合法信息的自报或撒谎属于玩法本身，不承诺内容审查过滤）。 | tests/spec/visibility-isolation.test.ts |
+| r.model-config | IR 契约 | 用户可在配置中切换至少 2 种不同模型档案（含按角色指定不同模型与不同协议网关）并成功跑完一局，对局与 JSONL 日志中凭据扫描命中数为 0 | 用户可自定义所使用的模型提供方、模型名与凭据，并可为 GM 与不同 AI 玩家指定不同模型。 | tests/spec/model-routing.test.ts |
+| r.local-web-play | 收益 | 真人玩家在 5 种角色下均可在本地浏览器独立完成整局 5 人阿瓦隆，等待人工操作或 AI 运行中刷新页面均 100% 恢复且不重复投票或重复推进阶段 | 提供本地单人轻量 Web 桌游界面，清晰展示公屏对话、座位状态、个人私密视野与全角色操作控件。 | tests/e2e/avalon-local-5games.test.ts |
+| r.observability | IR 契约 | 每局对局均生成结构化审计记录，100% 包含状态变迁、各 Agent 实际输入视野、公开输出、fallback 计数、单步耗时与 Token 用量 | 对局全过程可观测、可追溯，不只保存公屏聊天文本，用于规则回归、防泄露审计和成本分析。 | tests/spec/avalon-5p-rules.test.ts、tests/spec/visibility-isolation.test.ts |
+| r.playability | 收益 | 至少 5 名非开发试玩者各玩 2 局共 10 局，正常进入 GAME_OVER 并产生阵营胜负的有效完成局至少 8 局（>= 80%）；ABORTED_TECH_ERROR 不计有效完成但保留在全部已开局分母，至少 3 名试玩者可举例指出至少 2 名 AI 行为差异且无局存在明显集体跟风投票 | 单人带 4 名 AI 玩家游玩 5 人阿瓦隆具备真实推理互动感、差异化发言风格与可接受的等待节奏。 | tests/playtest/m1-avalon-rubric.md |
+| r.cartridge-extensibility | IR 契约 | 阶段 2 接入第 2 款非投票主导的叙事推理桌游时，通用引擎核心状态机零破坏性重写 | 通用桌游引擎与具体游戏规则解耦，支持通过新增桌游内容包扩展到更多复杂桌游。 | tests/spec/second-game-decoupling.test.ts |
+
+| 要求 | 优先级 | 类别 | 验证用例 | 用例状态 |
+| --- | --- | --- | --- | --- |
+| r.dsh-isolation | P0 | contract | tt.spec-dsh-smoke | exists |
+| r.avalon-rules | P0 | correctness | tt.spec-avalon-rules, tt.spec-e2e-5games | exists |
+| r.visibility-isolation | P0 | correctness | tt.spec-visibility-leak | exists |
+| r.model-config | P0 | contract | tt.spec-model-routing | exists |
+| r.local-web-play | P1 | benefit | tt.spec-e2e-5games | exists |
+| r.observability | P1 | contract | tt.spec-avalon-rules, tt.spec-visibility-leak | exists |
+| r.playability | P1 | benefit | tt.spec-playtest-eval | exists |
+| r.cartridge-extensibility | P2 | contract | tt.spec-second-game-audit | planned |

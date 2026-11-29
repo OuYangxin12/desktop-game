@@ -1,0 +1,4 @@
+# Mode A overlay: enable per-session prompt & model routing plugin in single DSH process
+- insert:
+    - id: avalon-session-isolation
+      name: file:///home/oyx/proj/desktop-game/spikes/dsh-spike/avalon-session-plugin.ts

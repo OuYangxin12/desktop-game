@@ -1,0 +1,599 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Agent 原生桌游项目（首期目标：阿瓦隆）结构化设计元。
+  design.xml 是唯一手写事实源；generated/*.md 与 build/* 均由渲染器生成，禁止手改。
+-->
+<design-doc id="avalon-design" version="0.9" lang="zh-CN" status="draft"
+            doc-type="design" title="Agent 原生桌游平台与阿瓦隆设计方案"
+            subtitle="基于 DeepSeek Harness 隔离运行时构建单人多 Agent 对话桌游引擎，首期交付 5 人极简阿瓦隆并支持用户自定义模型">
+  <meta>
+    <owner role="author">架构师【桌游】</owner>
+    <reviewers>
+      <reviewer role="pm">项目经理</reviewer>
+      <reviewer role="tech-lead">开发组长</reviewer>
+    </reviewers>
+    <lifecycle status="draft" created="2026-11-28" updated="2026-11-28"/>
+    <context>
+      <item k="target" v="本地单人桌面 Web 应用 + 独立隔离的 DeepSeek Harness 单进程运行时"/>
+      <item k="scope" v="通用桌游核心引擎、DSH 隔离适配层、用户自定义模型配置、5 人极简阿瓦隆内容包及后续演进路线"/>
+      <item k="excludes" v="首期不做多人联机、账号系统、公网部署、复杂剧本编辑器、非必要物理道具及玩家界面的 AI 私密思考展示"/>
+    </context>
+    <related>
+      <doc rel="upstream-ref">deepseek-harness/</doc>
+      <doc rel="spike-report">spikes/dsh-spike/REPORT.md</doc>
+      <doc rel="playtest-rubric">tests/playtest/m1-avalon-rubric.md</doc>
+      <doc rel="workflow">.dsh/skills/meta-doc-driven-dev</doc>
+    </related>
+    <provenance>DSH 上游事实基于本地 deepseek-harness（0.2.3-alpha.2，工作树零修改）；M1 技术交付已由项目经理独立复跑根与 apps/web 类型检查、全仓 10 套件 36 项测试并通过源码红线抽检；试玩记录表 tests/playtest/m1-avalon-rubric.md 已创建。真实外部模型基线与 5 名非开发试玩者盲测均未执行，is.real-model-baseline 与 m.1 保持未关闭。</provenance>
+  </meta>
+
+  <views>
+    <view id="design" title="总体设计方案" file=".dsh/design/avalon/generated/design.md" primary="true"/>
+    <view id="plan" title="演进与研发计划" file=".dsh/design/avalon/generated/plan.md"/>
+    <view id="test" title="验收与测试方案" file=".dsh/design/avalon/generated/test.md"/>
+  </views>
+
+  <codebase pin="workspace@uninitialized" branch="main" anchor="avalon">
+    <unit id="u.dsh-sdk-client" path="deepseek-harness/packages/sdk/client/README.zh.md" symbol="DeepSeekHarness" note="上游 DSH TypeScript SDK 客户端规范（只读参考）"/>
+    <unit id="u.dsh-sdk-minimal" path="deepseek-harness/packages/bundle/sdk-minimal/cordis.patch.yml" symbol="sdk-minimal" note="上游 DSH 极简 SDK 配置树（只读参考）"/>
+    <unit id="u.dsh-llm-group" path="deepseek-harness/packages/llm/README.zh.md" symbol="llm-pi-ai" note="上游 DSH LLM 适配器家族说明（只读参考）"/>
+    <unit id="u.dsh-root-pkg" path="deepseek-harness/package.json" symbol="engines.node" note="上游 DSH 仓库构建与 Node 版本要求（只读参考）"/>
+    <unit id="u.spike-report" path="spikes/dsh-spike/REPORT.md" symbol="wp.0-dsh-spike" note="M0 DSH 隔离验证报告与方案 A/B 对比数据"/>
+    <unit id="u.spike-plugin" path="spikes/dsh-spike/avalon-session-plugin.ts" symbol="avalon-session-isolation" note="M0 验证用单进程 per-Session 提示词隔离与模型路由插件"/>
+    <unit id="u.spike-patch" path="spikes/dsh-spike/avalon-patch.cordis.yml" symbol="avalon-patch" note="M0 验证用工具裁剪与多网关模型配置补丁"/>
+    <unit id="u.engine-core" path="packages/engine/src/index.ts" symbol="GameEngine" note="已实现：确定性桌游状态机、回合调度、视野过滤器、封闭票仓、幂等锁与 E1-E9 降级控制"/>
+    <unit id="u.dsh-adapter" path="packages/agent-runtime/src/index.ts" symbol="DshAgentRuntime" note="已实现：基于方案 A 单进程 Cordis 插件的 DSH 隔离运行层、自定义模型路由与凭据隔离"/>
+    <unit id="u.game-avalon" path="packages/games/avalon/src/index.ts" symbol="AvalonGameModule" note="已实现：5 人极简阿瓦隆规则包、差异化 AI 人设、盲态 GM 提示与 M1 安全 UI 投影"/>
+    <unit id="u.web-client" path="apps/web/src/engine-controller.ts" symbol="EngineAvalonController" note="已实现：本地单人轻量 Web 桌游生产控制器、HTTP/SSE 服务（apps/web/src/server.ts）与零构建前端桌面（apps/web/public/）"/>
+    <unit id="u.playtest-rubric" path="tests/playtest/m1-avalon-rubric.md" symbol="tt.spec-playtest-eval" note="已创建：真实模型基线采集表、5 人 × 2 局盲测记录与验收口径；尚未执行"/>
+  </codebase>
+
+  <plan>
+    <wp id="wp.0-dsh-spike" name="DSH 隔离集成与多 Session 最小链路验证" milestone="m.0" owner="开发组长"
+        state="done" deps="" impl="u.spike-plugin">
+      <scope>验证项目隔离 Node v24.22.3 + build:native-system 运行方案；基于独立 dshHome、临时隔离 HOME 与显式最小环境变量白名单启动裁剪后的 DSH 子进程；以 strace -f -e trace=file 完成对真实宿主 ~/.dsh 零读取零修改的系统级审计；对比单进程 Cordis 插件（方案 A）与多进程（方案 B）并产出离线 Mock 基线。</scope>
+      <exit>tt.spec-dsh-smoke 通过且经 strace 系统审计证实对真实宿主 ~/.dsh 零命中、子进程零透传全量 process.env；产出 spikes/dsh-spike/REPORT.md，关闭 is.dsh-per-session-prompt 与 is.node-runtime-choice；真实外部模型延迟显式转入 is.real-model-baseline。</exit>
+      <req ref="r.dsh-isolation"/>
+      <req ref="r.model-config"/>
+    </wp>
+
+    <wp id="wp.0-avalon-spec" name="冻结 5 人极简阿瓦隆规则书与异常处理表" milestone="m.0" owner="架构师【桌游】"
+        state="done" deps="" impl="u.game-avalon">
+      <scope>冻结 5 人极简阿瓦隆角色配置、视野矩阵、9 状态确定性状态机（含 PAUSED_TECH_ERROR 恢复态与 ABORTED_TECH_ERROR 不可逆终态）、固定初始队长 seat-1 与队长轮换断言、同步暗选隔离口径、真人全角色交互、GAME_OVER 公开范围、M1 私密思考禁展红线、AI 结构化输出契约以及区分真人与 AI 的 E1-E9 异常处理表，写回 design.xml 并验证 Markdown/HTML 表格结构完整。</scope>
+      <exit>规则书、状态机、视野矩阵与 E1-E9 异常表全部实体化落回 design.xml，Markdown 表头分隔线与 HTML thead/tbody 渲染有效，并经项目经理复核通过。</exit>
+      <req ref="r.avalon-rules"/>
+      <req ref="r.visibility-isolation"/>
+    </wp>
+
+    <wp id="wp.1-engine-core" name="实现通用桌游引擎与视野过滤器" milestone="m.1" owner="开发组长"
+        state="done" deps="wp.0-dsh-spike,wp.0-avalon-spec" impl="u.engine-core">
+      <scope>实现房间生命周期、确定性阶段状态机、按角色权限过滤的视野投影器（含 inv.gm-blind 与 inv.blind-ballot-box）、提交幂等锁、E1-E9 异常与降级中止控制及全链路可观测事件日志。</scope>
+      <exit>tt.spec-visibility-leak 全绿；引擎核心无具体游戏硬编码；单局在等待操作或 AI 运行中刷新均可恢复且不重复推进。</exit>
+      <req ref="r.visibility-isolation"/>
+      <req ref="r.observability"/>
+    </wp>
+
+    <wp id="wp.1-model-config" name="实现用户自定义模型与按角色路由配置" milestone="m.1" owner="工程师"
+        state="done" deps="wp.0-dsh-spike" impl="u.dsh-adapter">
+      <scope>基于方案 A 单进程插件实现用户模型档案管理（提供方、Base URL、模型名、API Key 及可选推理参数）、全局默认与按角色（GM/各 AI 座位）动态路由；确保凭据不进对局日志与 JSONL 会话文件。</scope>
+      <exit>tt.spec-model-routing 通过；凭据零泄露检查通过。</exit>
+      <req ref="r.model-config"/>
+    </wp>
+
+    <wp id="wp.1-avalon-5p" name="实现 5 人极简阿瓦隆游戏包与 AI 策略提示" milestone="m.1" owner="开发组长"
+        state="done" deps="wp.1-engine-core,wp.1-model-config" impl="u.game-avalon">
+      <scope>按标准游戏包契约实现 5 人阿瓦隆规则（梅林 + 2 忠臣 vs 刺客 + 1 爪牙）、真人全角色行动流、GM 盲态叙事模板与 AI 玩家人设及“先私密思考、再公开表态”机制。</scope>
+      <exit>tt.spec-avalon-rules 定向用例矩阵与 20 局随机回归全绿；tt.spec-e2e-5games 连续 5 局无死锁、无角色错乱。</exit>
+      <req ref="r.avalon-rules"/>
+      <req ref="r.visibility-isolation"/>
+    </wp>
+
+    <wp id="wp.1-web-ui" name="实现本地轻量 Web 桌游桌面与模型设置界面" milestone="m.1" owner="工程师"
+        state="done" deps="wp.1-avalon-5p" impl="u.web-client">
+      <scope>实现本地单人 Web 界面：模型设置弹窗、开局配置、公屏对话流、5 人座位与队长/投票状态、我的私密身份与视野卡片、提议队伍/投票/执行任务/刺杀建议与指认操作区、降级中止恢复提示；严格禁止展示任何 AI 的 privateThought；支持刷新恢复当前局。</scope>
+      <exit>真人玩家可通过浏览器在全部 5 种角色下独立完成整局阿瓦隆对局，等待期与 AI 运行期刷新均不丢失状态也不重复提交。</exit>
+      <req ref="r.local-web-play"/>
+      <req ref="r.model-config"/>
+    </wp>
+
+    <wp id="wp.1-playtest" name="组织 MVP 盲测试玩与体验达标验收" milestone="m.1" owner="项目经理"
+        state="doing" deps="wp.1-web-ui" impl="u.game-avalon">
+      <scope>在用户配置测试模型后补充采集真实模型延迟与 Token 基线（关闭 is.real-model-baseline），并招募至少 5 名未参与开发的试玩者各完成 2 局，采集完整对局率、有效投票率、平均等待时长与 AI 行为差异度反馈。</scope>
+      <exit>tt.spec-playtest-eval 达标或形成明确的调优闭环记录。</exit>
+      <req ref="r.playability"/>
+      <req ref="r.observability"/>
+    </wp>
+
+    <wp id="wp.2-avalon-ext" name="阿瓦隆进阶角色扩展与赛后复盘视图" milestone="m.2" owner="开发组长"
+        state="planned" deps="wp.1-playtest" impl="u.game-avalon">
+      <scope>扩展阿瓦隆进阶角色（派西维尔、莫甘娜、莫德雷德、奥伯伦）、6 到 10 人局规则、通用存档管理与赛后掀底牌复盘视图（M2 起解锁查看 AI 隐藏身份与私密思考轨迹）。</scope>
+      <exit>进阶角色组合规则回归全绿，支持跨局存档恢复与完整复盘。</exit>
+      <req ref="r.avalon-rules"/>
+      <req ref="r.observability"/>
+    </wp>
+
+    <wp id="wp.2-second-game" name="接入第 2 款不同玩法桌游验证引擎解耦" milestone="m.2" owner="架构师【桌游】"
+        state="planned" deps="wp.1-playtest" impl="u.engine-core">
+      <scope>固化标准桌游内容包规范与校验工具，接入第 2 款非投票主导的轻量叙事推理桌游包，审计通用引擎改动量。</scope>
+      <exit>tt.spec-second-game-audit 通过：核心状态机无需结构性重写即可跑通两款风格迥异的桌游。</exit>
+      <req ref="r.cartridge-extensibility"/>
+    </wp>
+
+    <wp id="wp.3-complex-kit" name="单款进阶复杂桌游驱动的通用机制组件库" milestone="m.3" owner="架构师【桌游】"
+        state="planned" deps="wp.2-second-game" impl="u.engine-core">
+      <scope>选定 1 款包含数值资源、卡牌道具或分组私聊的进阶桌游（如轻量 TRPG 或带道具阵营局），由真实需求驱动沉淀可复用机制组件与新游戏包脚手架。</scope>
+      <exit>至少 1 款含道具与数值机制的进阶桌游跑通闭环，并产出可复用的内容包脚手架模板。</exit>
+      <req ref="r.cartridge-extensibility"/>
+    </wp>
+  </plan>
+
+  <changelog>
+    <change version="0.1" date="2026-11-28">初版建模：确认目标游戏为阿瓦隆、单人本地运行、用户自定义模型及基于 DSH 隔离运行时的四阶段演进计划。</change>
+    <change version="0.2" date="2026-11-28">启动 M0 并完成 wp.0-avalon-spec 初版：冻结 5 人极简阿瓦隆状态机、视野矩阵、inv.gm-blind、AI 输出契约与 E1-E8 异常处理表。</change>
+    <change version="0.3" date="2026-11-28">按项目经理评审修复 4 项阻断项与 5 项边界；合入开发组长 wp.0-dsh-spike 实测证据，锁定单进程 Cordis 插件方案 A 与 Node v24.22.3 + build:native-system 方案，关闭 is.dsh-per-session-prompt 与 is.node-runtime-choice，显式登记 is.real-model-baseline。</change>
+    <change version="0.4" date="2026-11-28">按项目经理 M0 终审返工要求完成 3 项修正：恢复 r.dsh-isolation 零读取零修改与最小环境变量白名单红线；修复两张核心表 XML 为 thead + 直系 tr 以产出有效 Markdown 表头分隔线与 HTML thead/tbody；冻结初始队长固定为 seat-1，并拆分可恢复中断态 PAUSED_TECH_ERROR 与不可逆终态 ABORTED_TECH_ERROR 的明确恢复转换；明确 M0 性能数据为离线 Mock 基线，wp.0-dsh-spike 与 tt.spec-dsh-smoke 退回返工待零读取审计闭环。</change>
+    <change version="0.5" date="2026-11-28">合入开发组长 wp.0-dsh-spike 返工证据：移除宿主 ~/.dsh 遍历、改为显式最小 env 白名单与临时隔离 HOME，在 strace -f -e trace=file 系统调用审计下（smoke 52776 行、spike 292662 行）证实对真实宿主 ~/.dsh 零读取零修改，tt.spec-dsh-smoke 恢复为 exists，提交项目经理 M0 终审关闸。</change>
+    <change version="0.6" date="2026-11-28">M0 经项目经理独立复核通过（strace 52,566 条调用零命中宿主 ~/.dsh，Markdown/HTML 表格校验全绿，render --check 全绿）并完成关闸；m.0 置为 done，m.1 置为 doing，启动阶段 2 工作包 wp.1-engine-core 与 wp.1-model-config。</change>
+    <change version="0.7" date="2026-11-28">阶段 2 独立复核通过并关闸：wp.1-engine-core（engine-core + tt.spec-visibility-leak 5/5 全绿，零阿瓦隆硬编码）与 wp.1-model-config（tt.spec-model-routing 5/5 全绿，strace 209,755 行调用零命中宿主 ~/.dsh，日志与 JSONL 凭据零命中）置为 done，tt.spec-visibility-leak 与 tt.spec-model-routing 置为 exists；启动阶段 3（wp.1-avalon-5p 与 wp.1-web-ui）。</change>
+    <change version="0.8" date="2026-11-28">阶段 3 独立复核通过并关闸：wp.1-avalon-5p 与 wp.1-web-ui 置为 done，tt.spec-avalon-rules 与 tt.spec-e2e-5games 置为 exists；全仓根与 apps/web 类型检查 0 报错，10 套件 36 项测试全绿（含 5 局真实 HTTP/SSE+DSH 端到端回归与 strace 317,853 行零命中宿主 ~/.dsh）；进入阶段 4（项目经理独立验收审计与试玩准备，is.real-model-baseline 继续阻断 wp.1-playtest 直到用户配置真实模型密钥）。</change>
+    <change version="0.9" date="2026-11-28">阶段 4 技术验收由项目经理独立复核通过：根与 apps/web 类型检查零报错，全仓 10 套件 36 项测试全绿，render --check 与上游零改动检查通过，独立 strace 复跑 E2E 得 317,880 行调用且宿主 ~/.dsh 与 ~/.agents 零命中，源码抽检确认最小 env 白名单、安全 UI 投影与 0600 凭据存储；创建 tests/playtest/m1-avalon-rubric.md 并将 tt.spec-playtest-eval 置为 exists（仅表示规格存在，未执行、未通过）；明确有效完成率分母包含技术中止局，is.real-model-baseline 与 m.1 保持未关闭。</change>
+  </changelog>
+
+  <glossary>
+    <term id="t.dsh" name="DSH" aliases="DeepSeek Harness" unit="">开源插件化智能体运行底座，提供多会话管理、模型适配器、上下文压缩、事件日志与 SDK 驱动能力。</term>
+    <term id="t.gm" name="GM" aliases="Game Master,游戏主持人" unit="">负责推动对局叙事、播报局势和引导玩家发言的智能体，不承担硬规则裁决，且在终局前不接触角色底牌。</term>
+    <term id="t.session" name="Session" aliases="会话" unit="">DSH 中单个智能体的独立对话上下文和 JSONL 持久化日志单元。</term>
+    <term id="t.avalon" name="阿瓦隆" aliases="Avalon,The Resistance: Avalon" unit="">经典隐藏身份阵营推理桌游，核心循环包含差异化开局视野、队长提议队伍、公开发言、公开组队投票、私密任务执行与蓝方胜出后的刺杀梅林。</term>
+    <term id="t.cartridge" name="桌游内容包" aliases="Game Module" unit="">与通用引擎解耦的可插拔游戏定义单元，封装规则说明、角色池、视野矩阵、阶段状态图、行动定义与胜负条件。</term>
+    <term id="t.visibility" name="视野过滤" aliases="Visibility Projection" unit="">引擎按参与者角色与权限裁剪全局事件流，保证各玩家只接收公开信息与属于自己的私密信息。</term>
+    <term id="t.canary" name="金丝雀标记" aliases="Canary Token" unit="">测试中为每类受保护秘密（角色底牌、私密思考、未亮票选择、暗投明细）注入的唯一标识串，用于在精确输入快照与日志中断言零越权透传。</term>
+  </glossary>
+
+  <assumptions>
+    <assumption id="a.dsh-multi-session">【已在离线 Mock 验证】单 DSH 子进程通过自定义 Cordis 插件在 agent/created 钩子内按 Session 注入系统提示词与模型选择，可稳定隔离多角色上下文并较 3 进程方案节省 57% 内存（见 f.spike-mode-a）。若 5 角色并发压测出现异常，再评估按需拆池。</assumption>
+    <assumption id="a.dsh-node-runtime">【已验证】项目显式调用 /home/oyx/.nvm/versions/node/v24.22.3/bin 与 corepack pnpm 11.28.5 并执行 build:native-system 后，可完全脱离宿主默认 Shell 与 ~/.dsh 独立运行（见 f.spike-native-system）。</assumption>
+    <assumption id="a.dsh-custom-model">【离线双协议已验证，真实网关待实测】DSH 的 llm-deepseek-api-key（Messages 协议）与 llm-pi-ai（openai-completions 协议）已在同进程内完成多网关路由验证；真实第三方模型网关的格式稳定率与延迟将在用户配置测试模型后由 is.real-model-baseline 补测。</assumption>
+  </assumptions>
+
+  <decisions>
+    <decision id="d.dsh-integration" name="DSH 集成与环境隔离方式（锁定方案 A）" status="accepted">
+      <context>用户要求基于 DSH 构建长期项目且禁止依赖宿主本机 dsh 环境；wp.0-dsh-spike 已完成方案 A（单进程插件）与方案 B（多进程）对比实测，关联 r.dsh-isolation 与 f.spike-mode-a。</context>
+      <options>
+        <option chosen="false" name="方案 B：每个角色启动独立 DSH 子进程">3 角色已占用 485.1 MB RSS（5 角色约 810 MB），连接与进程回收复杂度高。</option>
+        <option chosen="false" name="方案 C：作为插件挂载到宿主全局 dsh Web 环境">强耦合宿主 ~/.dsh 配置，且编程助手形态 UI 不适配桌游。</option>
+        <option chosen="true" name="方案 A：独立桌游服务端 + 单 DSH 隔离子进程 + 自定义 Cordis 插件（裁剪 sdk-minimal）">显式使用 Node v24.22.3 与项目内隔离 dshHome 启动单个 DSH 子进程，补丁关闭全部文件/终端/Shell 工具，通过自定义插件在 agent/created 与 agent/request 按 Session 独立注入提示词、模型路由与参数；实测 3 角色 RSS 仅 208.8 MB，内存较方案 B 减少 276.3 MB（约 57%）。</option>
+      </options>
+      <consequences>源码直跑前需在 deepseek-harness 执行 pnpm install --frozen-lockfile 与 pnpm run build:native-system；换取环境零污染、低内存开销、安全无 Shell 工具以及按角色动态换模型的统一控制面。</consequences>
+    </decision>
+
+    <decision id="d.engine-vs-gm" name="硬规则裁决与软叙事分离（含 GM 盲态设计）" status="accepted">
+      <context>纯大模型充当 GM 容易在多轮交互中遗忘组队否决次数、算错任务票数或泄露隐藏身份，关联 r.avalon-rules、inv.deterministic-adjudication 与 inv.gm-blind。</context>
+      <options>
+        <option chosen="false" name="方案 A：由 GM Agent 持有底牌并全权记忆状态、裁决规则">规则出错率不可控且存在 GM 失言剧透底牌的隐患。</option>
+        <option chosen="true" name="方案 B：确定性状态机引擎管硬逻辑与发牌 + 盲态 GM Agent 管软叙事">引擎直接向各玩家投递私密身份并收集暗投结果；在 GAME_OVER 前仅向 GM 发送公开状态摘要，使 GM 既无法篡改规则也无法剧透底牌。</option>
+      </options>
+      <consequences>规则正确性与防剧透均可 100% 自动化测试证明。</consequences>
+    </decision>
+
+    <decision id="d.visibility-isolation" name="强制视野隔离与同步暗选封闭票仓" status="accepted">
+      <context>阿瓦隆高度依赖不对称开局视野、同步组队投票与匿名任务投票，关联 r.visibility-isolation、inv.zero-leak 与 inv.blind-ballot-box。</context>
+      <options>
+        <option chosen="false" name="方案 A：共享全局历史，靠提示词要求 AI 假装不知道别人身份或投票">大模型极易串供或隐式利用已提交票型，破坏推理公平性。</option>
+        <option chosen="true" name="方案 B：物理分 Session + 引擎层视野过滤器 + 投票期冻结快照">每个参与者使用独立 DSH Session；投票与任务执行阶段无论底层 AI 并发还是串行调用，引擎只投递投票前的冻结快照，票仓封闭至全员收齐后按规则统一公开。</option>
+      </options>
+      <consequences>即使底层串行调用恶意模型也无法窥探同轮先投票者的选择，可用金丝雀测试严格验证零泄露。</consequences>
+    </decision>
+
+    <decision id="d.cartridge-decoupling" name="通用引擎与桌游内容包解耦" status="accepted">
+      <context>首期先做 5 人极简阿瓦隆，长期要扩展到更多复杂桌游，关联 r.cartridge-extensibility。</context>
+      <options>
+        <option chosen="false" name="方案 A：先写死阿瓦隆逻辑，以后做新游戏再重构">后续扩展大概率推倒重来。</option>
+        <option chosen="true" name="方案 B：从阶段 1 定义标准桌游内容包接口，阿瓦隆作为首个实现包">通用引擎只处理阶段流转、视野投影、回合调度、幂等锁和降级控制，具体规则全部收口在内容包内，并在阶段 2 用第 2 款不同玩法验证抽象。</option>
+      </options>
+      <consequences>仅抽象对话与投票类桌游必需的最小契约，避免阶段 1 过度设计。</consequences>
+    </decision>
+
+    <decision id="d.model-config" name="用户自定义模型与按角色路由" status="accepted">
+      <context>用户要求完全由玩家自主选择模型，关联 r.model-config 与 inv.no-secret-log。</context>
+      <options>
+        <option chosen="false" name="方案 A：写死单一默认模型和环境变量">无法满足用户自定义模型及成本/延迟自主权衡的需求。</option>
+        <option chosen="true" name="方案 B：支持自定义提供方/模型/密钥，并允许全局默认 + 按角色覆盖">通过方案 A 自定义插件结合 llm-deepseek-api-key 与 llm-pi-ai 网关，允许用户在本地设置页配置模型方案，并可给 GM 和各 AI 座位指定不同模型。</option>
+      </options>
+      <consequences>不同模型遵循 JSON 格式的能力存在差异，因此引擎必须配合 E1-E9 校验、有界重试与降级中止规则兜底。</consequences>
+    </decision>
+
+    <decision id="d.web-ui" name="本地单人轻量 Web 桌面" status="accepted">
+      <context>首期仅面向单人本地游玩，不做多人联机、账号系统与公网部署，关联 r.local-web-play。</context>
+      <options>
+        <option chosen="false" name="方案 A：仅做命令行终端交互">同时查看 5 人座位、历史投票记录、私密视野卡和公屏发言体验割裂。</option>
+        <option chosen="true" name="方案 B：本地轻量 Web 应用">单屏呈现公屏对话、座位与任务进度条、个人私密视野卡与全角色行动控件，刷新不丢当前局，且 M1 严格不向界面暴露 AI 私密思考。</option>
+      </options>
+      <consequences>聚焦单人本地开局体验，不引入账号、登录、权限和公网部署。</consequences>
+    </decision>
+  </decisions>
+
+  <conditions>
+    <condition id="c.scope-mvp" name="首期 MVP 范围口径" state="decided">
+      <p>首期（M1）仅交付本地单人可玩的 5 人极简阿瓦隆（1 真人 + 4 AI + 1 GM）与用户自定义模型设置；明确排除多人联机、账号系统、公网部署、复杂道具、剧本编辑器以及玩家界面上的 AI 私密思考展示（私密思考仅存服务端审计日志，M2 再做复盘视图）。</p>
+    </condition>
+    <condition id="c.dsh-isolation" name="DSH 隔离运行口径" state="decided">
+      <p>项目完全独立管理本地拉取的 <code>deepseek-harness</code> 源码与构建产物，显式使用 Node <code>v24.22.3</code>、项目目录内隔离的 <code>dshHome</code>、独立临时 <code>HOME</code> 与显式环境变量白名单（严禁透传宿主全量 <code>process.env</code>），全程零读取、零修改、零依赖用户本机 <code>~/.dsh</code> 与全局 <code>dsh</code> 环境（包括测试代码本身亦不得遍历真实宿主 <code>~/.dsh</code>）。</p>
+    </condition>
+    <condition id="c.avalon-5p-rules" name="5 人极简阿瓦隆冻结规则口径" state="decided">
+      <p>5 个座位编号为 <code>seat-1</code> 至 <code>seat-5</code>（顺时针顺序），开局按可复现种子 <code>seed</code> 随机分配真人座位（真人可能成为任意一种角色）与 5 个角色：3 蓝方（<code>merlin</code> 梅林 1 人 + <code>loyal_servant</code> 忠臣 2 人）对 2 红方（<code>assassin</code> 刺客 1 人 + <code>minion</code> 爪牙 1 人）。首轮初始队长固定为 <code>seat-1</code>（<code>leaderIndex = 0</code>），<code>seed</code> 仅负责真人座位、角色分配及 E1 规定的合法目标兜底选择。</p>
+      <p>队长轮换直接断言规则：<code>leaderIndex</code> 仅在两种情况下且每次仅递增 1（<code>(leaderIndex + 1) % 5</code>）：（1）<code>TEAM_VOTE</code> 否决且 <code>rejectStreak &lt; 5</code> 时；（2）<code>MISSION_EXECUTION</code> 完成且未触发 <code>ASSASSINATION</code> 或 <code>GAME_OVER</code> 时。其余任何阶段切换均不得改变 <code>leaderIndex</code>。</p>
+      <p>5 轮任务所需出征人数固定为 <code>[2, 3, 2, 3, 3]</code>，任意一轮出现 1 票及以上任务失败即判该轮任务失败。每轮流程为：队长提议队伍（<code>TEAM_PROPOSAL</code>）→ 顺序公开发言（<code>DISCUSSION</code>，由当前队长先陈述理由，再顺时针由其余 4 人各发言 1 轮，单次发言软上限 180 字、硬截断 300 字）→ 同步暗选公开亮票的组队投票（<code>TEAM_VOTE</code>，同意票严格 <code>&gt;= 3</code> 通过，否则否决且 <code>rejectStreak += 1</code>；同一轮连续 5 次否决红方直胜）→ 仅出征队员参与的同步暗投任务执行（<code>MISSION_EXECUTION</code>，蓝方强制只能投成功，红方可选成功或失败，引擎洗牌后仅公布成功与失败总数）。</p>
+      <p>胜负与终局边界：红方先赢 3 次任务直接进入 <code>GAME_OVER</code> 判红方胜（不进入刺杀）；蓝方先赢 3 次任务进入刺杀阶段（<code>ASSASSINATION</code>），爪牙先公开给出 1 次简短建议，再由刺客公开指认 1 名合法蓝方座位，指中梅林则红方反胜，否则蓝方胜。进入 <code>GAME_OVER</code> 后，引擎仅向 GM（用于终局播报）和本地前端终局页公开 5 人底牌与每轮任务汇总，不再向其他 AI Session 广播底牌，且 M1 严禁向玩家界面暴露任何 AI 的 <code>privateThought</code>。</p>
+    </condition>
+    <condition id="c.sync-secret-voting" name="同步暗选封闭票仓口径" state="decided">
+      <p>在 <code>TEAM_VOTE</code> 与 <code>MISSION_EXECUTION</code> 阶段，所有应投参与者提交完成前，票仓处于封闭状态：任何参与者（真人、AI、GM）均不得读取或被注入其他参与者当次的已提交选择、fallback 结果或 <code>privateThought</code>。无论底层 AI 并发还是串行执行，引擎必须向所有同轮参与者传入同一份投票前冻结快照，并拒绝重复提交与提前读仓请求。收齐后，<code>TEAM_VOTE</code> 一次性公开全部 5 人票型；<code>MISSION_EXECUTION</code> 洗牌后仅公开成功票数与失败票数，永不公开单个队员投票明细。</p>
+    </condition>
+    <condition id="c.model-config" name="自定义模型配置口径" state="decided">
+      <p>用户可自由配置至少 1 套模型档案（提供方、Base URL、模型名、API Key、可选最大输出长度与超时），并支持设置全局默认模型或按角色（GM 与各 AI 座位）覆盖；密钥仅保存在本地受保护配置或环境变量中，严禁写入对局事件日志、DSH 会话 JSONL 文件、复盘文件或前端报错。</p>
+    </condition>
+  </conditions>
+
+  <evidence>
+    <fact id="f.dsh-sdk-isolation" unit="u.dsh-sdk-client"
+          claim="DSH TypeScript SDK 客户端支持显式传入 dshHome、dshBin、profile、patches、env，并支持 session(id) 与 resumeSession(savedId) 持久化恢复"
+          ref="deepseek-harness/packages/sdk/client/README.zh.md#L41-L85" status="verified"/>
+    <fact id="f.dsh-sdk-minimal" unit="u.dsh-sdk-minimal"
+          claim="sdk-minimal 组合包不依赖 dsh-base 或 Web 层，显式组装了模型调用、重试、基础压缩、Token 计量与 JSONL 会话持久化，但默认包含 bash/pwsh/fs 工具与全局 personaPrefix"
+          ref="deepseek-harness/packages/bundle/sdk-minimal/cordis.patch.yml#L5-L179" status="verified"/>
+    <fact id="f.dsh-llm-adapters" unit="u.dsh-llm-group"
+          claim="DSH LLM 包组提供 llm-deepseek-api-key 与 llm-pi-ai 适配器，支持官方接口及手工声明的自定义模型网关"
+          ref="deepseek-harness/packages/llm/README.zh.md#L27-L38" status="verified"/>
+    <fact id="f.dsh-node-engine" unit="u.dsh-root-pkg"
+          claim="拉取的 deepseek-harness 源码声明要求 Node ^24.22.3 或 &gt;=26.13.1 及 pnpm@11.28.5（当前本机默认 Shell 为 Node v22.19.0，nvm 目录已安装 v24.22.3）"
+          ref="deepseek-harness/package.json#L7-L10" status="verified"/>
+    <fact id="f.spike-native-system" unit="u.spike-report"
+          claim="源码直跑 deepseek-harness 需执行 pnpm install --frozen-lockfile 与 pnpm run build:native-system 生成 linux-x64/bin/glibc/system.node 原生文件锁，已在 Node v24.22.3 下验证通过（注：M0 延迟与 Token 数据均为离线双协议 Mock 基线，不代表真实外部模型表现）"
+          ref="spikes/dsh-spike/REPORT.md#L8-L41" status="verified"/>
+    <fact id="f.spike-mode-a" unit="u.spike-plugin"
+          claim="单进程方案 A 通过自定义 Cordis 插件在 agent/created 覆盖 deployment:persona-prefix 与 agent.model.select，并在 agent/request 挂载参数；离线 Mock 对比中 3 角色 RSS 仅 208.8 MB，比 3 进程方案 B（485.1 MB）节省 276.3 MB（约 57%），同进程内同时跑通 llm-deepseek-api-key 与两套 llm-pi-ai OpenAI 兼容网关"
+          ref="spikes/dsh-spike/avalon-session-plugin.ts#L34-L75" status="verified"/>
+    <fact id="f.spike-tool-strip" unit="u.spike-patch"
+          claim="裁剪补丁禁用 tool-fs、terminal-bash、terminal-pwsh、persistent-bash、persistent-pwsh、pty、subprocess、jobs 与 mcp-resources 后，发往 LLM 的请求 tools 为空且 JSONL 日志凭据扫描 0 命中"
+          ref="spikes/dsh-spike/REPORT.md#L24-L34" status="verified"/>
+    <fact id="f.spike-strace-zero-read" unit="u.spike-report"
+          claim="经显式最小 env 白名单与临时隔离 HOME 改造后，strace -f -e trace=file 对 tt.spec-dsh-smoke（52776 行）与 run-spike.ts（292662 行）系统调用审计均录得对真实宿主 ~/.dsh 与 ~/.agents 零命中，证明零读取零修改"
+          ref="spikes/dsh-spike/REPORT.md#L1-L41" status="verified"/>
+    <fact id="f.engine-core-verified" unit="u.engine-core"
+          claim="packages/engine 完成通用状态机宿主、默认拒绝的视野过滤器、封闭票仓、提交幂等锁与 PAUSED_TECH_ERROR/ABORTED_TECH_ERROR 降级控制；tsc --noEmit 零报错，engine-core 与 tt.spec-visibility-leak 5/5 全绿且零阿瓦隆硬编码"
+          ref="packages/engine/src/index.ts#L1-L10" status="verified"/>
+    <fact id="f.model-routing-verified" unit="u.dsh-adapter"
+          claim="packages/agent-runtime 完成自定义模型档案与按角色路由、0600 凭据库、最小 env 白名单与 AgentTurnDriver 适配工厂；tt.spec-model-routing 5/5 全绿，strace 209,755 行审计对宿主 ~/.dsh 零命中、JSONL 凭据零命中（单进程支持 1 个 deepseek-official 档案 + 多套 openai-compatible 网关）"
+          ref="packages/agent-runtime/src/index.ts#L1-L40" status="verified"/>
+    <fact id="f.avalon-rules-verified" unit="u.game-avalon"
+          claim="packages/games/avalon 实现 5 人极简阿瓦隆 GameModule、5 套差异化 AI 人设、盲态 GM 提示与 M1 零 privateThought UI 投影；tt.spec-avalon-rules 5/5 全绿，覆盖 5 种真人角色定向矩阵、E1-E9 异常分支、20 局随机回归与真实规则包零泄露断言"
+          ref="packages/games/avalon/src/index.ts#L1-L40" status="verified"/>
+    <fact id="f.e2e-5games-verified" unit="u.web-client"
+          claim="apps/web 默认接入真实 EngineAvalonController（GameEngine + AvalonGameModule + DshAgentRuntime），生产模式移除 /dev/pause；全仓 10 套件 36 项测试全绿（含 apps/web 19 项与 tt.spec-e2e-5games 5 局连续真实 HTTP/SSE+DSH 端到端回归含 AI 在途刷新与服务重启恢复），strace 317,853 行系统调用对宿主 ~/.dsh 与 ~/.agents 均零命中"
+          ref="apps/web/src/engine-controller.ts#L1-L45" status="verified"/>
+    <fact id="f.m1-technical-acceptance" unit="u.web-client"
+          claim="项目经理在阶段 4 独立复跑根与 apps/web tsc --noEmit、全仓 10 套件 36 项测试（36/36 pass）及 render --check 全部通过；独立 strace 复跑 tt.spec-e2e-5games 得 317,880 行文件调用，对宿主 ~/.dsh 与 ~/.agents 均零命中；源码抽检确认生产 UI 经 getAvalonUiView 投影、DSH 子进程使用最小 env 白名单与隔离 HOME、凭据库为 0600 且接口仅回传脱敏状态。该结论仅为 M1 技术交付通过，不代表真实模型或盲测试玩已通过"
+          ref="package.json#L9-L20" status="verified"/>
+    <fact id="f.playtest-rubric-ready" unit="u.playtest-rubric"
+          claim="已创建真实模型基线与盲测试玩记录表，包含路由快照、逐局延迟/Token/重试/fallback、10 局定量记录、5 人行为差异反馈和调优闭环；当前 0/10 正式样本，未执行、未通过"
+          ref="tests/playtest/m1-avalon-rubric.md#L1-L60" status="verified"/>
+  </evidence>
+
+  <requirements>
+    <requirement id="r.dsh-isolation" cat="contract" pri="P0" metric="通过系统级文件访问审计或隔离沙箱验证（且测试代码自身不读取真实宿主 ~/.dsh），DSH 子进程与测试对真实宿主 ~/.dsh 零读取、零修改，子进程环境变量严格使用显式白名单不透传宿主全量 process.env，上游源码仓库零污染">
+      <statement>项目独立管理 DSH 运行时与隔离 dshHome，全程零读取、零修改、零依赖用户本机已安装的 dsh 环境与宿主凭据环境变量。</statement>
+      <verified-by ref="tt.spec-dsh-smoke"/>
+    </requirement>
+
+    <requirement id="r.avalon-rules" cat="correctness" pri="P0" metric="定向用例矩阵 100% 通过且随机模拟至少 20 局 5 人阿瓦隆，阶段流转、队长轮换、出征人数、计票、第 4/5 次否决边界、刺杀梅林与 E1-E9 异常处理错误数为 0">
+      <statement>确定性引擎完整且准确地执行 5 人极简阿瓦隆规则、真人全角色交互及 E1-E9 异常与降级中止规则。</statement>
+      <verified-by ref="tt.spec-avalon-rules"/>
+      <verified-by ref="tt.spec-e2e-5games"/>
+    </requirement>
+
+    <requirement id="r.visibility-isolation" cat="correctness" pri="P0" metric="基于唯一金丝雀标记与精确输入快照的跨角色视野审计测试 100% 通过，任何未授权底牌、私密思考、未亮票选择与暗投明细在非授权上下文、终局前 GM 上下文、公屏、M1 玩家界面和错误日志中透传次数为 0">
+      <statement>引擎强制隔离角色视野与封闭票仓，绝不把未授权事件注入任何接收方上下文或界面（角色基于合法信息的自报或撒谎属于玩法本身，不承诺内容审查过滤）。</statement>
+      <verified-by ref="tt.spec-visibility-leak"/>
+    </requirement>
+
+    <requirement id="r.model-config" cat="contract" pri="P0" metric="用户可在配置中切换至少 2 种不同模型档案（含按角色指定不同模型与不同协议网关）并成功跑完一局，对局与 JSONL 日志中凭据扫描命中数为 0">
+      <statement>用户可自定义所使用的模型提供方、模型名与凭据，并可为 GM 与不同 AI 玩家指定不同模型。</statement>
+      <verified-by ref="tt.spec-model-routing"/>
+    </requirement>
+
+    <requirement id="r.local-web-play" cat="benefit" pri="P1" metric="真人玩家在 5 种角色下均可在本地浏览器独立完成整局 5 人阿瓦隆，等待人工操作或 AI 运行中刷新页面均 100% 恢复且不重复投票或重复推进阶段">
+      <statement>提供本地单人轻量 Web 桌游界面，清晰展示公屏对话、座位状态、个人私密视野与全角色操作控件。</statement>
+      <verified-by ref="tt.spec-e2e-5games"/>
+    </requirement>
+
+    <requirement id="r.observability" cat="contract" pri="P1" metric="每局对局均生成结构化审计记录，100% 包含状态变迁、各 Agent 实际输入视野、公开输出、fallback 计数、单步耗时与 Token 用量">
+      <statement>对局全过程可观测、可追溯，不只保存公屏聊天文本，用于规则回归、防泄露审计和成本分析。</statement>
+      <verified-by ref="tt.spec-avalon-rules"/>
+      <verified-by ref="tt.spec-visibility-leak"/>
+    </requirement>
+
+    <requirement id="r.playability" cat="benefit" pri="P1" metric="至少 5 名非开发试玩者各玩 2 局共 10 局，正常进入 GAME_OVER 并产生阵营胜负的有效完成局至少 8 局（&gt;= 80%）；ABORTED_TECH_ERROR 不计有效完成但保留在全部已开局分母，至少 3 名试玩者可举例指出至少 2 名 AI 行为差异且无局存在明显集体跟风投票">
+      <statement>单人带 4 名 AI 玩家游玩 5 人阿瓦隆具备真实推理互动感、差异化发言风格与可接受的等待节奏。</statement>
+      <verified-by ref="tt.spec-playtest-eval"/>
+    </requirement>
+
+    <requirement id="r.cartridge-extensibility" cat="contract" pri="P2" metric="阶段 2 接入第 2 款非投票主导的叙事推理桌游时，通用引擎核心状态机零破坏性重写">
+      <statement>通用桌游引擎与具体游戏规则解耦，支持通过新增桌游内容包扩展到更多复杂桌游。</statement>
+      <verified-by ref="tt.spec-second-game-audit"/>
+    </requirement>
+  </requirements>
+
+  <figures/>
+
+  <trace>
+    <link from="ri.dsh-adapter-cost" to="is.dsh-per-session-prompt" rel="tracked-by"/>
+    <link from="ri.node-version" to="is.node-runtime-choice" rel="tracked-by"/>
+    <link from="ri.latency-cost" to="is.real-model-baseline" rel="tracked-by"/>
+    <link from="ri.info-leak" to="tt.spec-visibility-leak" rel="verified-in"/>
+    <link from="is.real-model-baseline" to="wp.1-playtest" rel="blocks"/>
+  </trace>
+
+  <waivers/>
+
+  <body>
+    <section id="s.1" num="1" title="概述" role="narrative" view="design plan test">
+      <section id="s.1.1" num="1.1" title="背景与目标">
+        <p>传统对话与剧本类桌游高度依赖经验丰富的 <t ref="t.gm"/> 和多名真人凑局。本项目旨在基于 <t ref="t.dsh"/> 构建长期可扩展的 Agent 原生桌游平台，让单名真人玩家即可与 1 名 <t ref="t.gm"/> 和多名 AI 玩家随时开局。</p>
+        <p>首期目标聚焦在经典隐藏身份推理桌游 <t ref="t.avalon"/> 的 5 人极简版，验证确定性规则引擎、严格 <t ref="t.visibility"/>、用户自定义模型与流畅的单人交互体验；随后通过 <t ref="t.cartridge"/> 机制逐步扩展至进阶阿瓦隆角色、叙事剧本推理及带道具资源的复杂桌游。</p>
+      </section>
+      <section id="s.1.2" num="1.2" title="范围与非目标">
+        <include ref="c.scope-mvp"/>
+        <include ref="c.dsh-isolation"/>
+        <dl>
+          <item term="范围内">独立隔离的 DSH 单进程运行封装、通用桌游引擎核心、用户自定义模型配置、5 人极简阿瓦隆内容包、本地轻量 Web 界面及全链路自动化测试与可观测日志。</item>
+          <item term="非目标">首期不做多人联机大厅、账号鉴权、公网部署、通用剧本可视化编辑器、玩家界面的 AI 私密思考展示，也不提前建设暂无游戏需求的复杂卡牌/地图系统。</item>
+        </dl>
+      </section>
+    </section>
+
+    <section id="s.2" num="2" title="场景、冻结规则书与验收" view="design test">
+      <section id="s.2.1" num="2.1" title="5 人极简阿瓦隆冻结规则书（wp.0-avalon-spec）">
+        <include ref="c.avalon-5p-rules"/>
+        <include ref="c.sync-secret-voting"/>
+        <include ref="c.model-config"/>
+        <p>下表冻结 5 人阿瓦隆的全部 9 个确定性状态（7 个正常阶段 + 1 个可恢复技术中断态 + 1 个不可逆技术中止终态）及转换规则：</p>
+        <table>
+          <thead><tr><th>阶段</th><th>合法执行方</th><th>输入行动与校验</th><th>下一阶段转换条件</th></tr></thead>
+          <tr><td><code>SETUP</code></td><td>引擎自动 + GM 开场</td><td>按 <code>seed</code> 分配真人座位与 5 角色并下发私密视野卡；GM 仅获公开开场指令</td><td>进入 <code>TEAM_PROPOSAL</code>（<code>questRound=1, rejectStreak=0, leaderIndex=0</code> 即 <code>seat-1</code>）</td></tr>
+          <tr><td><code>TEAM_PROPOSAL</code></td><td>当前队长 <code>seat[leaderIndex]</code>（真人或 AI）</td><td>提交无重复合法座位 <code>proposedTeam</code>，长度等于 <code>[2,3,2,3,3][questRound-1]</code></td><td>合法进入 <code>DISCUSSION</code>；非法按 E1 区分真人/AI 处理</td></tr>
+          <tr><td><code>DISCUSSION</code></td><td>队长先发言，其余 4 人顺时针各 1 轮</td><td>AI 提交 <code>{ privateThought, publicSpeech }</code>，真人提交公开发言；均硬截断 300 字</td><td>5 人发言完毕进入 <code>TEAM_VOTE</code>（不改 <code>leaderIndex</code>）</td></tr>
+          <tr><td><code>TEAM_VOTE</code></td><td>全部 5 名玩家同步暗选</td><td>封闭票仓收齐 5 份 <code>approve | reject</code> 后一次性公开 5 人票型</td><td><code>approve &gt;= 3</code> 进入 <code>MISSION_EXECUTION</code>（不改 <code>leaderIndex</code>）；否则 <code>rejectStreak += 1</code>，达 5 判红方胜入 <code>GAME_OVER</code>，未满 5 则 <code>leaderIndex = (leaderIndex+1)%5</code> 回 <code>TEAM_PROPOSAL</code></td></tr>
+          <tr><td><code>MISSION_EXECUTION</code></td><td>仅 <code>proposedTeam</code> 出征队员</td><td>封闭票仓收齐暗投 <code>success | fail</code>（蓝方禁投 <code>fail</code>，按 E2 区分真人/AI 处理）；洗牌后只公开成功与失败总数</td><td><code>failCount &gt;= 1</code> 记红方胜 1 轮，否则记蓝方胜 1 轮；红方满 3 胜入 <code>GAME_OVER</code>；蓝方满 3 胜入 <code>ASSASSINATION</code>；否则 <code>questRound += 1</code>、<code>rejectStreak=0</code>、<code>leaderIndex = (leaderIndex+1)%5</code> 回 <code>TEAM_PROPOSAL</code></td></tr>
+          <tr><td><code>ASSASSINATION</code></td><td>爪牙公开建议 1 次 → 刺客公开指认（真人或 AI）</td><td>爪牙简短表态后，刺客提交 1 名合法蓝方座位 <code>targetSeat</code>（非法按 E7 处理）</td><td>命中梅林判红方反胜，否则判蓝方胜，进入 <code>GAME_OVER</code></td></tr>
+          <tr><td><code>GAME_OVER</code></td><td>引擎解锁底牌 + GM 终局播报</td><td>仅向 GM 与本地前端终局页公开 5 人底牌与每轮任务汇总，不向其他 AI 广播，M1 不向前端暴露 <code>privateThought</code></td><td>正常不可逆终态，保留服务端完整审计日志</td></tr>
+          <tr><td><code>PAUSED_TECH_ERROR</code></td><td>引擎触发（E9），等待真人抉择</td><td>记录触发前的权威快照 <code>lastCommittedSeq</code>、被中断阶段 <code>suspendedPhase</code> 与 <code>stepSeq</code>；保留历史计数 <code>auditFallbackTotal</code></td><td>真人选“重试失败回合”且 <code>techResumeCount &lt; 3</code>：<code>techResumeCount += 1</code>、重置触发窗口计数 <code>windowFallbackCount = 0</code>，从 <code>lastCommittedSeq</code> 恢复至 <code>suspendedPhase</code> 重跑该失败步骤；若 <code>techResumeCount &gt;= 3</code> 仍触发 E9 或真人选“结束并重开”，转入不可逆终态 <code>ABORTED_TECH_ERROR</code></td></tr>
+          <tr><td><code>ABORTED_TECH_ERROR</code></td><td>引擎终结（用户放弃或超 3 次手动恢复上限）</td><td>写入 <code>outcome = 'aborted_technical'</code>，不计入蓝/红阵营胜负，亦不计入有效对局胜率</td><td>不可逆技术中止终态，释放本局会话，仅允许新建对局</td></tr>
+        </table>
+        <p>角色开局视野、权限与真人全角色交互矩阵冻结如下：</p>
+        <table>
+          <thead><tr><th>角色/实体</th><th>阵营</th><th>开局私密视野</th><th>任务阶段可选牌</th><th>真人扮演时的专属交互</th><th>终局前可见他人私密思考</th></tr></thead>
+          <tr><td><code>merlin</code>（梅林）</td><td>蓝方</td><td>红方全部座位列表（不区分刺客与爪牙）</td><td>仅 <code>success</code>（前端禁选失败）</td><td>当队长选出征名单、公开发言、组队投票、出征仅可点任务成功</td><td>否</td></tr>
+          <tr><td><code>loyal_servant</code>（忠臣 ×2）</td><td>蓝方</td><td>仅自身身份</td><td>仅 <code>success</code>（前端禁选失败）</td><td>当队长选出征名单、公开发言、组队投票、出征仅可点任务成功</td><td>否</td></tr>
+          <tr><td><code>assassin</code>（刺客）</td><td>红方</td><td>红方队友座位（<code>minion</code>）</td><td><code>success</code> 或 <code>fail</code></td><td>常规行动外，进入 <code>ASSASSINATION</code> 后阅读爪牙建议并从合法蓝方列表中点选刺杀目标</td><td>否</td></tr>
+          <tr><td><code>minion</code>（爪牙）</td><td>红方</td><td>红方队友座位（<code>assassin</code>）</td><td><code>success</code> 或 <code>fail</code></td><td>常规行动外，进入 <code>ASSASSINATION</code> 后可提交 1 次公开刺杀建议供刺客参考</td><td>否</td></tr>
+          <tr><td><code>gm</code>（主持人）</td><td>中立</td><td>无（盲态，仅看公开事件与阶段摘要）</td><td>不参与</td><td>由 AI 担任，不分配给真人</td><td>否</td></tr>
+        </table>
+        <p>异常处理与降级规则（E1 至 E9）严格区分“真人拒收重输”与“AI 有界重试 + 降级中止”：</p>
+        <vrules layer="avalon-engine-guard">
+          <vrule id="vr.e1-proposal" check="E1 队长提议队伍人数错误、含重复座位或越界座位 ID">真人队长：前端控件限制合法人数与唯一性，服务端二次校验拒绝并返回提示，允许真人修改重交，严禁代做决定。AI 队长：带错误码重试最多 2 次；仍失败按 hash(seed, stepSeq) 确定性选取合法出征组合，计入 fallback 计数并检查 E9。</vrule>
+          <vrule id="vr.e2-blue-fail" check="E2 蓝方玩家（梅林或忠臣）尝试提交任务失败牌">真人蓝方：前端禁用失败按钮，服务端收到非法 fail 直接拒绝（ERR_GOOD_CANNOT_FAIL）要求重新提交，严禁静默代改。AI 蓝方：拒绝并重试最多 1 次；仍违规强制落盘 success、记录违规告警、计入 fallback 计数并检查 E9。</vrule>
+          <vrule id="vr.e3-schema" check="E3 AI 输出非合法 JSON、缺少必填字段或枚举越界（仅 AI）">返回结构校验错误并重试最多 2 次；仍失败执行阶段安全兜底（发言兜底“本轮我先保留意见，继续观察”，组队投票兜底 reject，任务投票安全兜底 success），计入 fallback 计数并检查 E9。</vrule>
+          <vrule id="vr.e4-tie-abstain" check="E4 组队投票边界与弃权处理">真人玩家界面必须显式选择同意或反对，不提供弃权也不自动代投；5 人局严格按 approve &gt;= 3 通过、&lt;= 2 否决，天然无平票。仅 AI 超时或格式兜底时计为 reject 并计入 fallback 计数。</vrule>
+          <vrule id="vr.e5-timeout" check="E5 单次 AI 模型调用超时（默认 45s，可配）或网络/限流报错">退避重试最多 2 次；仍失败按当前阶段走 E3 兜底（若在 ASSASSINATION 阶段则直接触发 E9），记录 agent_timeout_fallback 事件并计入 fallback 计数。</vrule>
+          <vrule id="vr.e6-length-leak" check="E6 发言超长与 GM 剧透风险">真人与 AI 公开发言统一由引擎按 300 字硬截断（前端给真人展示字数提示）；GM 在 GAME_OVER 前严格保持盲态（inv.gm-blind）。</vrule>
+          <vrule id="vr.e7-assassin-target" check="E7 刺客指认红方自己、队友或不存在座位">真人刺客：前端仅列出合法蓝方目标，服务端拒绝非法目标并允许真人重新选择，严禁代为刺杀。AI 刺客：拒绝并重试最多 2 次；仍失败严禁系统替刺客选固定座位决定胜负，直接触发 E9 降级中止。</vrule>
+          <vrule id="vr.e8-refresh" check="E8 真人等待期或 AI 运行期刷新页面、断线重连与重复提交">每次权威事件追加即落盘本地存储；服务端按 (matchId, phase, stepSeq, seatId) 维护提交幂等锁与在途回合锁。无论刷新发生在真人等待操作期还是 AI 思考期，重连均精确还原实时状态，重复提交返回幂等拒绝码（ERR_DUPLICATE_SUBMISSION），绝不重复投票或重复推进阶段。</vrule>
+          <vrule id="vr.e9-degraded-abort" check="E9 降级对局中断与恢复规则（防止技术故障替玩家决定胜负）">满足以下任一条件立即暂停推进并进入可恢复态 PAUSED_TECH_ERROR（不提交本次失败步骤，保留触发前最后已提交权威快照 lastCommittedSeq、suspendedPhase 与 stepSeq）：（1）单 AI 座位在当前恢复窗口内 fallback &gt;= 2；（2）全桌 AI 在当前恢复窗口内累计 fallback &gt;= 3；（3）ASSASSINATION 决胜阶段 AI 重试耗尽。历史总计数 auditFallbackTotal 始终保留用于审计；若真人选择“重试失败回合”且本局手动恢复次数 techResumeCount &lt; 3，则 techResumeCount += 1、重置当前窗口计数 windowFallbackCount = 0，从 lastCommittedSeq 回到 suspendedPhase 重跑失败步骤；若已达 3 次恢复上限仍触发 E9 或真人选择“结束并重开”，转入不可逆终态 ABORTED_TECH_ERROR（outcome='aborted_technical'，不计蓝/红胜负）。</vrule>
+        </vrules>
+        <p>M0 源码与隔离验证已证实：SDK 支持目录与进程隔离（<f ref="f.dsh-sdk-isolation"/>）、<code>sdk-minimal</code> 可裁剪全部编程工具（<f ref="f.dsh-sdk-minimal"/>、<f ref="f.spike-tool-strip"/>）、单进程 Cordis 插件方案 A 在内存与多协议模型路由上全面优于多进程方案 B（<f ref="f.spike-mode-a"/>），且需使用 Node v24.22.3 并编译原生文件锁 <code>system.node</code>（<f ref="f.dsh-node-engine"/>、<f ref="f.spike-native-system"/>）。</p>
+        <cases>
+          <case name="多人在线联机" reason="首期只验证单人对抗/协作多 AI 的体验闭环，暂不引入联机同步与房间鉴权。"/>
+          <case name="AI 直接调用宿主机 Shell 或读写本地代码" reason="已通过裁剪补丁（f.spike-tool-strip）禁用全部文件与终端工具，消除安全与提示词干扰风险。"/>
+          <case name="使用宿主 ~/.dsh 配置运行游戏" reason="严格遵守隔离口径 c.dsh-isolation，已由 tt.spec-dsh-smoke 实测验证宿主零改动。"/>
+          <case name="过滤角色在公屏上的自报身份或撒谎声称" reason="梅林与红方合法掌握部分秘密，主动表水、暗示或撒谎属于阿瓦隆核心玩法；引擎只保证不越权注入未授权事件。"/>
+        </cases>
+        <assumptions-table/>
+      </section>
+      <section id="s.2.2" num="2.2" title="验收要求与追溯覆盖">
+        <requirements-table/>
+        <coverage-table/>
+      </section>
+    </section>
+
+    <section id="s.3" num="3" title="总体架构设计" view="design plan">
+      <section id="s.3.1" num="3.1" title="四层解耦架构与核心决策">
+        <p>系统自底向上分为四层，每层边界清晰且独立演进：</p>
+        <ol>
+          <li><b>DSH 隔离运行层</b>（<code>packages/agent-runtime</code>）：采用 M0 实测胜出的方案 A，通过 <code>@deepseek-ai/dsh-sdk-client</code> 与 Node <code>v24.22.3</code> 启动单个隔离 DSH 子进程与项目内 <code>dshHome</code>，加载自定义 Cordis 插件在 <code>agent/created</code> 与 <code>agent/request</code> 为 GM 与每个 AI 座位注入独立提示词与自定义模型路由，复用流式输出、上下文压缩、JSONL 持久化与 Token 计量。</li>
+          <li><b>通用桌游引擎层</b>（<code>packages/engine</code>）：掌握权威状态机、回合调度、合法性校验、<t ref="t.visibility"/>、封闭票仓、提交幂等锁、E1-E9 异常与降级中止及全链路审计日志，不耦合具体桌游规则。</li>
+          <li><b>桌游内容包层</b>（<code>packages/games/*</code>）：以 <t ref="t.cartridge"/> 形式声明游戏规则、角色与视野矩阵、阶段定义、行动校验与胜负判定，首期实现 <code>avalon</code>（5 人极简阿瓦隆）。</li>
+          <li><b>本地轻量 Web 表现层</b>（<code>apps/web</code>）：面向单人本地游玩的专属桌面 UI，提供模型设置、公屏对话、座位与任务进度、个人私密视野卡及全角色结构化行动控件（M1 不展示任何 AI <code>privateThought</code>）。</li>
+        </ol>
+        <decisions-table/>
+      </section>
+
+      <section id="s.3.2" num="3.2" title="核心契约与全局不变量">
+        <iface id="i.game-module" n="1" name="GameModule" title="桌游内容包契约">
+          <proto>GameModule { id, setup, getVisibility, getLegalActions, applyAction, checkVictory, buildPrompts }</proto>
+          <params>
+            <param name="setup" dir="输入" type="MatchConfig">玩家座位、人类随机/指定位置与随机种子，输出初始权威状态与角色分配。</param>
+            <param name="getVisibility" dir="输入" type="(State, SeatId | 'gm')">按角色视野矩阵生成该接收方可见的状态切片与私密信息（GM 终局前仅得公开摘要；投票期不包含未公开票仓）。</param>
+            <param name="applyAction" dir="输入" type="(State, Action, IdempotencyKey)">校验幂等性与行动合法性并返回确定性的下一状态与带可见性标签的事件列表。</param>
+          </params>
+          <returns>纯函数风格的状态演进结果，便于回放与确定性回归测试。</returns>
+          <errors>遇到非法行动或重复提交必须拒绝并返回结构化错误码（如 ERR_GOOD_CANNOT_FAIL、ERR_DUPLICATE_SUBMISSION、ERR_BALLOT_SEALED），由引擎区分真人/AI 执行 E1-E9 处理。</errors>
+          <constraints>禁止内容包直接持有大模型连接或读写外部文件系统。</constraints>
+        </iface>
+
+        <iface id="i.visibility-filter" n="2" name="VisibilityFilter" title="视野过滤器与封闭票仓契约">
+          <proto>projectEvents(globalEvents, recipientId, roleMatrix, phase) -&gt; ScopedFeed</proto>
+          <params>
+            <param name="globalEvents" dir="输入" type="GameEvent[]">引擎记录的完整权威事件流（含公开发言、私密身份、封闭票仓记录与 AI 思考）。</param>
+            <param name="recipientId" dir="输入" type="SeatId | 'gm' | 'ui_human'">目标接收者标识。</param>
+          </params>
+          <returns>仅包含该接收者当前阶段有权看到的事件序列。</returns>
+          <errors>事件缺少可见性标签时默认按“仅引擎内部可见”拒绝透传（默认关闭原则）；未亮票前请求读取他人票仓返回 ERR_BALLOT_SEALED。</errors>
+          <constraints>任何私密思考在 M1 永不透传给 ui_human 或他人上下文；任务暗投明细永不透传给任何参与者。</constraints>
+        </iface>
+
+        <iface id="i.agent-action" n="3" name="AgentTurnEnvelope" title="AI 结构化回合输出契约">
+          <proto>AgentTurnEnvelope { privateThought: string, publicSpeech?: string, action: ProposalAction | VoteAction | MissionAction | AssassinateAction | SpeakOnlyAction }</proto>
+          <params>
+            <param name="privateThought" dir="输出" type="string">AI 内部推理草稿，仅存入引擎审计日志供测试与 M2 复盘，严禁转发给其他玩家、GM 或 M1 玩家界面。</param>
+            <param name="action" dir="输出" type="StructuredAction">当前阶段要求的结构化决策载荷，交由引擎严格校验合法性。</param>
+          </params>
+          <returns>经 Schema 校验后的标准行动对象；校验失败按 vr.e3-schema 重试，超限计入 fallback 并受 vr.e9-degraded-abort 约束。</returns>
+          <errors>缺失必填字段、类型不符或枚举越界均视为校验失败。</errors>
+          <constraints>所有公开文本经引擎按 300 字上限截断后再写入公屏事件。</constraints>
+        </iface>
+
+        <iface id="i.model-profile" n="4" name="ModelRoutingConfig" title="用户自定义模型配置契约">
+          <proto>ModelRoutingConfig { profiles: ModelProfile[], defaultProfileId, roleOverrides?: Record&lt;SeatOrGm, ProfileId&gt; }</proto>
+          <params>
+            <param name="profiles" dir="输入" type="ModelProfile[]">用户自定义的模型档案列表（provider、baseUrl、model、apiKeyRef、maxTokens、timeoutMs 等）。</param>
+            <param name="roleOverrides" dir="输入" type="Record">可选的按角色覆盖映射，允许 GM 与不同 AI 座位使用不同模型。</param>
+          </params>
+          <returns>由方案 A 自定义插件解析为每 Session 的模型选择与请求参数。</returns>
+          <errors>未配置有效档案或连通性校验失败时在开局前阻断并给出明确修复提示。</errors>
+          <constraints>凭据仅通过引用或安全本地存储注入运行时，严禁序列化到对局日志、DSH JSONL 文件或前端回放数据中。</constraints>
+        </iface>
+
+        <invariants>
+          <invariant n="1" id="inv.zero-leak">引擎绝不把任何未授权事件（他人底牌、他人私密思考、任务暗投明细、未亮票选择）注入非授权接收方的上下文、公屏、M1 玩家界面或报错日志；断言采用唯一 <t ref="t.canary"/> 与精确输入快照比对。<verified-by ref="tt.spec-visibility-leak"/></invariant>
+          <invariant n="2" id="inv.gm-blind">在 GAME_OVER 阶段之前，GM 的上下文绝不接收任何角色底牌、任务暗投明细或玩家私密思考，从输入侧杜绝 GM 剧透。<verified-by ref="tt.spec-visibility-leak"/></invariant>
+          <invariant n="3" id="inv.blind-ballot-box">在 TEAM_VOTE 与 MISSION_EXECUTION 收齐全部合法提交前，任何参与者（含顺序调用中的后置 AI）看到的均为投票前冻结快照，严禁窥探他人当次选择或 fallback 结果。<verified-by ref="tt.spec-visibility-leak"/></invariant>
+          <invariant n="4" id="inv.leader-rotation">队长索引 leaderIndex 仅在“TEAM_VOTE 否决且 rejectStreak &lt; 5”与“MISSION_EXECUTION 完成且未终局/未进刺杀”两种时刻各递增 1（mod 5），其余阶段严禁修改。<verified-by ref="tt.spec-avalon-rules"/></invariant>
+          <invariant n="5" id="inv.deterministic-adjudication">阿瓦隆阶段推进、出征人数校验、蓝方禁投失败、连续 5 次组队否决、降级中止阈值与胜负判定 100% 由确定性引擎裁决，不受大模型输出篡改，且严禁替真人玩家自动做出游戏决定。<verified-by ref="tt.spec-avalon-rules"/></invariant>
+          <invariant n="6" id="inv.no-host-dsh">项目构建、测试与运行全程零读取、零修改用户宿主 ~/.dsh 目录与全局 dsh 安装，且子进程仅接收显式环境变量白名单，严禁透传宿主全量 process.env。<verified-by ref="tt.spec-dsh-smoke"/></invariant>
+          <invariant n="7" id="inv.no-secret-log">用户配置的 API Key 等凭据绝不出现在对局日志、DSH 会话 JSONL 文件、审计文件或界面报错堆栈中。<verified-by ref="tt.spec-model-routing"/></invariant>
+        </invariants>
+      </section>
+    </section>
+
+    <section id="s.4" num="4" title="验收与测试设计" view="design test">
+      <section id="s.4.1" num="4.1" title="规格与回归用例">
+        <tests>
+          <test id="tt.spec-dsh-smoke" status="exists" kind="spec" milestone="m.0" stage="M0"
+                path="tests/spec/dsh-isolation-smoke.test.ts">
+            已通过（1/1 pass，strace -f -e trace=file 审计 52776 行文件调用对真实宿主 ~/.dsh 零命中、子进程显式最小 env 白名单零透传 process.env、JSONL 凭据零命中、上游源码零修改）：验证 r.dsh-isolation 与 inv.no-host-dsh，在独立 dshHome、临时隔离 HOME 与 Node v24.22.3 下启动裁剪版 DSH 单进程插件，驱动 1 盲态 GM + 2 AI 收到不同视野并通过多协议模型网关发言。
+          </test>
+          <test id="tt.spec-avalon-rules" status="exists" kind="spec" milestone="m.1" stage="M1"
+                path="tests/spec/avalon-5p-rules.test.ts">
+            已通过（5/5 pass，含 5 种真人角色全流程、5 轮人数 [2,3,2,3,3]、第 4/5 次否决边界、蓝/红 3 胜刺杀分支、inv.leader-rotation 逐帧断言、E1-E9 全分支、PAUSED_TECH_ERROR 3 次恢复转 ABORTED_TECH_ERROR、20 局随机种子零错误回归及真实规则包零泄露与可观测审计）：验证 r.avalon-rules、r.observability、inv.leader-rotation 与 inv.deterministic-adjudication。
+          </test>
+          <test id="tt.spec-visibility-leak" status="exists" kind="spec" milestone="m.1" stage="M1"
+                path="tests/spec/visibility-isolation.test.ts">
+            已通过（1/1 pass，已补充 GAME_OVER 前 getUiHumanView 他席角色零泄露断言，并在 tt.spec-avalon-rules 与 tt.spec-e2e-5games 对真实 5 人阿瓦隆包完成端到端回归）：验证 r.visibility-isolation、inv.zero-leak、inv.gm-blind 与 inv.blind-ballot-box（阻断性用例）。
+          </test>
+          <test id="tt.spec-model-routing" status="exists" kind="spec" milestone="m.1" stage="M1"
+                path="tests/spec/model-routing.test.ts">
+            已通过（5/5 pass，strace 209,755 行审计对宿主 ~/.dsh 与 ~/.agents 零命中，日志与 DSH JSONL 凭据扫描 0 命中）：验证 r.model-config 与 inv.no-secret-log，覆盖 3 档案双协议网关路由、按角色模型覆盖、非法配置前置阻断、AgentTurnDriver 单次尝试衔接与 JSONL 泄漏兜底清洗。
+          </test>
+          <test id="tt.spec-e2e-5games" status="exists" kind="e2e" milestone="m.1" stage="M1"
+                path="tests/e2e/avalon-local-5games.test.ts">
+            已通过（1/1 pass，12.3s；strace 317,853 行对宿主 ~/.dsh 与 ~/.agents 零命中）：通过真实 HTTP/SSE、EngineAvalonController 与单进程 DshAgentRuntime（双协议 Mock 网关）连续跑通 5 局（覆盖全部 5 种真人角色、等待期与 AI 运行期刷新、服务重启持久化恢复、重复提交幂等），断言无死锁、无角色错乱、零 privateThought 泄露、零终局前底牌泄露、零密钥泄露。
+          </test>
+          <test id="tt.spec-playtest-eval" status="exists" kind="manual" milestone="m.1" stage="M1"
+                path="tests/playtest/m1-avalon-rubric.md">
+            规格已创建但尚未执行、未通过：真实模型基线覆盖全部试玩路由后，至少 5 名非开发试玩者各完成 2 局共 10 局；有效完成局至少 8/10（ABORTED_TECH_ERROR 保留分母），分别统计真人与 AI 有效投票率、真实单步等待、Token、重试与 fallback；至少 3/5 试玩者能举例辨识至少 2 名 AI，且无局存在明显集体跟风，私密信息与凭据泄露均为 0。
+          </test>
+          <test id="tt.spec-second-game-audit" status="planned" kind="spec" milestone="m.2" stage="M2"
+                path="tests/spec/second-game-decoupling.test.ts">
+            验证 r.cartridge-extensibility：接入第 2 款轻量叙事推理桌游并审计 packages/engine 改动，验证核心状态机无需结构性重写。
+          </test>
+        </tests>
+        <tests-table/>
+      </section>
+      <section id="s.4.2" num="4.2" title="持续回归与可观测要求">
+        <p>每次修改通用引擎或阿瓦隆规则包，都必须自动执行规则回归测试（<code>tt.spec-avalon-rules</code>）与零泄露测试（<code>tt.spec-visibility-leak</code>）。每局真实模型对局自动汇总模型调用次数、输入/输出 Token 数、单回合等待耗时、fallback 次数与重试次数，为玩家选型模型和团队调优节奏提供客观数据。</p>
+      </section>
+    </section>
+
+    <section id="s.5" num="5" title="风险与演进计划" view="design plan">
+      <section id="s.5.1" num="5.1" title="风险与止损清单">
+        <risks>
+          <risk id="ri.info-leak" pri="P0" title="跨角色私密信息或未亮票仓泄露" owner="开发组长">
+            <impact>任意角色（含终局前 GM 与 M1 玩家界面）在上下文、公屏或报错中看到未授权底牌、未亮票选择、暗投明细或私密思考，直接毁掉阿瓦隆推理核心。</impact>
+            <mitigation>通过 d.visibility-isolation、inv.gm-blind、inv.blind-ballot-box 与金丝雀测试 tt.spec-visibility-leak 强制拦截；一旦出现单次泄露立即暂停试玩与新功能开发，先修视野过滤器并补回归用例。</mitigation>
+          </risk>
+          <risk id="ri.dsh-adapter-cost" pri="P0" title="【已大幅缓释】DSH 多 Session 隔离与提示词定制代价" owner="架构师【桌游】">
+            <impact>原担忧单进程无法按 Session 隔离提示词与模型路由。M0 实测已证明方案 A 可通过约 75 行自定义 Cordis 插件解决（f.spike-mode-a），残余风险为 5 角色长局稳定性与真实网关兼容性。</impact>
+            <mitigation>M1 沿用方案 A 插件并保持引擎与 DSH 适配层接口隔离，在 tt.spec-e2e-5games 覆盖连续 5 局稳定性验证。</mitigation>
+          </risk>
+          <risk id="ri.node-version" pri="P1" title="【已缓释】DSH 源码 Node 版本与原生文件锁依赖" owner="开发组长">
+            <impact>源码要求 Node &gt;= 24.22.3 且强依赖 build:native-system 生成的 system.node 原生模块。</impact>
+            <mitigation>已在 f.spike-native-system 验证通过：项目所有启动与测试脚本显式绑定 Node v24.22.3 与预检查 system.node，不改动宿主默认 Shell。</mitigation>
+          </risk>
+          <risk id="ri.ai-homogeneity" pri="P1" title="AI 玩家发言同质化、互相附和或刷屏" owner="架构师【桌游】">
+            <impact>多个 AI 缺乏立场差异或长篇大论会导致真人等待焦虑、失去博弈乐趣。</impact>
+            <mitigation>强制“先私密思考、再公开表态”并限制发言字数与轮次（vr.e6-length-leak）；通过 wp.1-playtest 盲测校准，优先优化人设提示与博弈上下文，不盲目换更贵模型。</mitigation>
+          </risk>
+          <risk id="ri.latency-cost" pri="P1" title="真实外部模型延迟、费用或结构化输出不稳定" owner="开发组长">
+            <impact>M0 尚未实测真实外部模型；部分中小模型可能不遵守 JSON 行动格式或响应过慢，触发频繁重试甚至降级中止。</impact>
+            <mitigation>引擎按 E3/E5/E9 做有界重试与降级中止（不让故障替玩家决定胜负）；追踪于 is.real-model-baseline，待用户配置测试模型后立即补采真实基线并调优提示与超时参数。</mitigation>
+          </risk>
+          <risk id="ri.scope-creep" pri="P1" title="首期范围膨胀拖垮闭环交付" owner="项目经理">
+            <impact>在 M1 尚未跑通前引入进阶角色、多人联机、道具系统或剧本编辑器，导致长期无法开玩。</impact>
+            <mitigation>严格执行 c.scope-mvp 边界；进阶阿瓦隆角色排入 m.2，复杂道具机制排入 m.3。</mitigation>
+          </risk>
+        </risks>
+      </section>
+
+      <section id="s.5.2" num="5.2" title="工作包与四阶段里程碑">
+        <plan-table/>
+        <milestones>
+          <milestone id="m.0" name="M0 源码验证与规则冻结" state="done">
+            <deliverable>DSH 隔离运行与多 Session 最小链路验证报告（spikes/dsh-spike/REPORT.md）及通过的 tt.spec-dsh-smoke、Node v24.22.3 运行时结论、冻结版 5 人阿瓦隆规则书与 E1-E9 异常处理表。</deliverable>
+            <exit>wp.0-dsh-spike 与 wp.0-avalon-spec 全部完成并经项目经理复核通过，tt.spec-dsh-smoke 通过，is.dsh-per-session-prompt 与 is.node-runtime-choice 关闭，未测的真实模型基线已显式转入 is.real-model-baseline。</exit>
+          </milestone>
+          <milestone id="m.1" name="M1 5 人极简阿瓦隆本地 MVP" state="doing">
+            <deliverable>通用桌游引擎、用户自定义模型配置、5 人极简阿瓦隆游戏包、本地轻量 Web 桌面、自动化规则与金丝雀防泄露测试套件、真实模型基线与盲测试玩报告。</deliverable>
+            <exit>tt.spec-avalon-rules（定向矩阵 + 20 局回归）、tt.spec-visibility-leak（零泄露）、tt.spec-model-routing、tt.spec-e2e-5games（5 局无死锁含刷新恢复）及 tt.spec-playtest-eval 全部通过。</exit>
+          </milestone>
+          <milestone id="m.2" name="M2 阿瓦隆进阶扩展与引擎解耦验证" state="planned">
+            <deliverable>阿瓦隆进阶角色（派西维尔/莫甘娜/莫德雷德/奥伯伦）与 6-10 人局、通用存档管理、赛后掀底牌复盘视图（开放 AI 私密思考回看）、标准内容包规范及第 2 款叙事推理桌游包。</deliverable>
+            <exit>wp.2-avalon-ext 与 wp.2-second-game 完成，tt.spec-second-game-audit 通过。</exit>
+          </milestone>
+          <milestone id="m.3" name="M3 复杂机制组件库与长期平台化" state="planned">
+            <deliverable>由 1 款选定进阶桌游驱动沉淀的通用组件库（数值资源、卡牌道具、分组私聊、桌面面板）、该进阶桌游可玩包及新游戏包脚手架。</deliverable>
+            <exit>wp.3-complex-kit 验收通过，至少 1 款含道具与数值机制的进阶桌游跑通闭环。</exit>
+          </milestone>
+        </milestones>
+        <progress-table/>
+      </section>
+    </section>
+
+    <section id="s.6" num="6" title="未决问题" view="design plan test">
+      <issues>
+        <issue n="1" id="is.dsh-per-session-prompt" title="【已关闭】DSH 单进程内多 Session 差异化系统提示词注入方式" owner="开发组长">
+          <state>已在 wp.0-dsh-spike 实测验证并关闭：采用方案 A（单 DSH 子进程 + 自定义 Cordis 插件 avalon-session-isolation 监听 agent/created 与 agent/request），单进程内存 208.8 MB 对比多进程 485.1 MB 节省约 57%，并跑通 tt.spec-dsh-smoke（见 f.spike-mode-a）。</state>
+          <next>已关闭，M1 的 packages/agent-runtime 直接复用该插件架构。</next>
+        </issue>
+        <issue n="2" id="is.node-runtime-choice" title="【已关闭】独立运行时的 Node 版本与包管理选型" owner="开发组长">
+          <state>已在 wp.0-dsh-spike 实测验证并关闭：项目脚本显式绑定 /home/oyx/.nvm/versions/node/v24.22.3/bin 与 corepack pnpm 11.28.5，且在 deepseek-harness 内完成 pnpm install --frozen-lockfile 与 pnpm run build:native-system，零改动宿主默认环境（见 f.spike-native-system）。</state>
+          <next>已关闭，所有 M1 构建与测试脚本沿用该显式环境入口。</next>
+        </issue>
+        <issue n="3" id="is.avalon-mvp-roles" title="【已关闭】5 人极简阿瓦隆首期角色配置" owner="架构师【桌游】">
+          <state>已按用户确认关闭：M1 冻结为 5 人极简配置（梅林 + 2 忠臣 vs 刺客 + 1 爪牙），详见 c.avalon-5p-rules；派西维尔与莫甘娜留至 M2（wp.2-avalon-ext）。</state>
+          <next>已关闭，随 wp.0-avalon-spec 接受项目经理 M0 终审。</next>
+        </issue>
+        <issue n="4" id="is.real-model-baseline" title="真实外部模型延迟、Token 成本与 JSON 输出稳定率基线未实测" owner="项目经理">
+          <state>M1 技术交付与 Mock 自动化回归已通过，但真实外部模型仍未配置游戏专用测试凭据；真实延迟、Token 成本与 JSON 首次合规率保持“未验证”，不得引用 Mock 数值替代。</state>
+          <next>由用户在本地模型设置页配置测试模型后，按 tests/playtest/m1-avalon-rubric.md 第 4 节采集并复核全部试玩路由的基线，再执行 5 名非开发试玩者 × 2 局；两项完成前 wp.1-playtest 与 m.1 不得关闭。</next>
+        </issue>
+      </issues>
+    </section>
+
+    <section id="s.a" num="A" title="附录：模型信息" view="design plan test">
+      <meta-table/>
+      <changelog-table/>
+      <code-map-table/>
+      <evidence-table/>
+      <trace-table/>
+    </section>
+  </body>
+</design-doc>

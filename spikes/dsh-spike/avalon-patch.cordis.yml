@@ -1,0 +1,68 @@
+# Avalon spike patch over sdk-minimal:
+# 1. Strip filesystem, bash, pwsh, terminal, subprocess, jobs, and mcp-resources tools.
+# 2. Configure custom DeepSeek API-key baseURL + pi-ai OpenAI-compatible provider routes.
+# 3. Mount per-session isolation plugin when AVALON_PLUGIN_URL is provided.
+
+- id: tool-fs
+  disabled: true
+
+- id: terminal-bash
+  disabled: true
+
+- id: terminal-pwsh
+  disabled: true
+
+- id: persistent-bash
+  disabled: true
+
+- id: persistent-pwsh
+  disabled: true
+
+- id: pty
+  disabled: true
+
+- id: subprocess
+  disabled: true
+
+- id: jobs
+  disabled: true
+
+- id: mcp-resources
+  disabled: true
+
+- id: system-prompt
+  config:
+    includeHarnessIdentity: false
+    includeRuntimeContext: false
+    personaPrefix: !!js "process.env.DSH_SYSTEM_PROMPT ?? 'You are a tabletop game participant.'"
+
+- id: llm-deepseek
+  config:
+    apiKeyEnv: SPIKE_DEEPSEEK_API_KEY
+    baseURL: !!js "process.env.SPIKE_DEEPSEEK_BASE_URL ?? 'https://api.deepseek.com/anthropic'"
+
+- insert:
+    - id: llm-pi-ai
+      name: '@deepseek-ai/dsh-llm-pi-ai'
+      config:
+        providers:
+          openai-compat-alpha:
+            displayName: OpenAI Compat Alpha
+            apiKeyEnv: SPIKE_ALPHA_API_KEY
+            api: openai-completions
+            baseURL: !!js "process.env.SPIKE_ALPHA_BASE_URL ?? 'http://127.0.0.1:1/v1'"
+            models:
+              - id: alpha-model
+                name: Alpha Model
+                contextWindow: 65536
+                maxTokens: 2048
+          openai-compat-beta:
+            displayName: OpenAI Compat Beta
+            apiKeyEnv: SPIKE_BETA_API_KEY
+            api: openai-completions
+            baseURL: !!js "process.env.SPIKE_BETA_BASE_URL ?? 'http://127.0.0.1:1/v1'"
+            models:
+              - id: beta-model
+                name: Beta Model
+                contextWindow: 65536
+                maxTokens: 2048

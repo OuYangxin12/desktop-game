@@ -1,0 +1,9 @@
+{
+  "name": "@avalon/dsh-spike",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "spike": "node --import ../../deepseek-harness/node_modules/tsx/dist/esm/index.mjs ./run-spike.ts"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "agent-native-tabletop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^24.22.3"
+  },
+  "scripts": {
+    "start:web": "TSX_TSCONFIG_PATH=deepseek-harness/tsconfig.base.json /home/oyx/.nvm/versions/node/v24.22.3/bin/node --import ./deepseek-harness/node_modules/tsx/dist/esm/index.mjs apps/web/src/main.ts",
+    "typecheck": "./deepseek-harness/node_modules/.bin/tsc --noEmit -p tsconfig.json",
+    "test:smoke": "TSX_TSCONFIG_PATH=deepseek-harness/tsconfig.base.json /home/oyx/.nvm/versions/node/v24.22.3/bin/node --import ./deepseek-harness/node_modules/tsx/dist/esm/index.mjs --test tests/spec/dsh-isolation-smoke.test.ts",
+    "test:engine": "TSX_TSCONFIG_PATH=deepseek-harness/tsconfig.base.json /home/oyx/.nvm/versions/node/v24.22.3/bin/node --import ./deepseek-harness/node_modules/tsx/dist/esm/index.mjs --test packages/engine/test/*.test.ts",
+    "test:visibility": "TSX_TSCONFIG_PATH=deepseek-harness/tsconfig.base.json /home/oyx/.nvm/versions/node/v24.22.3/bin/node --import ./deepseek-harness/node_modules/tsx/dist/esm/index.mjs --test tests/spec/visibility-isolation.test.ts",
+    "test:model-routing": "TSX_TSCONFIG_PATH=deepseek-harness/tsconfig.base.json /home/oyx/.nvm/versions/node/v24.22.3/bin/node --import ./deepseek-harness/node_modules/tsx/dist/esm/index.mjs --test tests/spec/model-routing.test.ts",
+    "test:avalon-rules": "TSX_TSCONFIG_PATH=deepseek-harness/tsconfig.base.json /home/oyx/.nvm/versions/node/v24.22.3/bin/node --import ./deepseek-harness/node_modules/tsx/dist/esm/index.mjs --test tests/spec/avalon-5p-rules.test.ts",
+    "test:web": "TSX_TSCONFIG_PATH=deepseek-harness/tsconfig.base.json /home/oyx/.nvm/versions/node/v24.22.3/bin/node --import ./deepseek-harness/node_modules/tsx/dist/esm/index.mjs --test apps/web/tests/*.test.ts",
+    "test:e2e": "TSX_TSCONFIG_PATH=deepseek-harness/tsconfig.base.json /home/oyx/.nvm/versions/node/v24.22.3/bin/node --import ./deepseek-harness/node_modules/tsx/dist/esm/index.mjs --test tests/e2e/avalon-local-5games.test.ts",
+    "test:all": "TSX_TSCONFIG_PATH=deepseek-harness/tsconfig.base.json /home/oyx/.nvm/versions/node/v24.22.3/bin/node --import ./deepseek-harness/node_modules/tsx/dist/esm/index.mjs --test packages/engine/test/*.test.ts tests/spec/dsh-isolation-smoke.test.ts tests/spec/visibility-isolation.test.ts tests/spec/model-routing.test.ts tests/spec/avalon-5p-rules.test.ts apps/web/tests/*.test.ts tests/e2e/avalon-local-5games.test.ts"
+  }
+}

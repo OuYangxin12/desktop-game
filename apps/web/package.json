@@ -1,0 +1,12 @@
+{
+  "name": "@avalon/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local single-player Avalon web desktop: model settings, tabletop UI and match API.",
+  "scripts": {
+    "start": "node --import ../../deepseek-harness/node_modules/tsx/dist/esm/index.mjs src/main.ts",
+    "typecheck": "../../deepseek-harness/node_modules/.bin/tsc --noEmit -p tsconfig.json",
+    "test": "TSX_TSCONFIG_PATH=../../deepseek-harness/tsconfig.base.json node --import ../../deepseek-harness/node_modules/tsx/dist/esm/index.mjs --test tests/*.test.ts"
+  }
+}

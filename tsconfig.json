@@ -1,0 +1,37 @@
+{
+  "compilerOptions": {
+    "target": "es2024",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "skipLibCheck": true,
+    "allowJs": true,
+    "checkJs": false,
+    "esModuleInterop": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "typeRoots": ["./deepseek-harness/node_modules/@types"],
+    "types": ["node"],
+    "paths": {
+      "@tabletop/engine": ["./packages/engine/src/index.ts"],
+      "@avalon/agent-runtime": ["./packages/agent-runtime/src/index.ts"],
+      "@avalon/game-avalon": ["./packages/games/avalon/src/index.ts"]
+    }
+  },
+  "include": [
+    "packages/engine/**/*.ts",
+    "packages/agent-runtime/src/**/*.ts",
+    "packages/games/avalon/**/*.ts",
+    "apps/web/src/**/*.ts",
+    "apps/web/tests/**/*.ts",
+    "tests/spec/visibility-isolation.test.ts",
+    "tests/spec/model-routing.test.ts",
+    "tests/spec/avalon-5p-rules.test.ts",
+    "tests/e2e/avalon-local-5games.test.ts"
+  ]
+}

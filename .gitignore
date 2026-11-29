@@ -1,0 +1,26 @@
+# Dependencies & runtime artifacts
+node_modules/
+**/node_modules/
+
+# Local web desktop data, credentials & match state (inv.no-secret-log)
+apps/web/data/
+apps/web/data/**
+credentials.json
+model-config.json
+dsh-home/
+runtime-state/
+isolated-home/
+
+# Environment & secret files
+.env
+.env.*
+*.pem
+*.key
+
+# Logs, temporary & OS files
+*.log
+*.strace
+*.tmp
+*.tmp-*
+.DS_Store
+Thumbs.db

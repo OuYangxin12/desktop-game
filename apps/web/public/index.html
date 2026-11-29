@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>阿瓦隆 · 本地单人桌游</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%236ea8ff'/%3E%3Ctext x='16' y='22' font-size='18' font-weight='700' text-anchor='middle' fill='%230b1020'%3EA%3C/text%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">A</span>
+        <div>
+          <h1>阿瓦隆</h1>
+          <p class="subtitle">5 人极简 · 本地单人 · 1 真人 + 4 AI</p>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <span id="status-pill" class="pill" data-status="idle">未开始</span>
+        <button id="open-settings" class="btn ghost" type="button">模型设置</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="panel seats-panel" aria-labelledby="seats-title">
+        <h2 id="seats-title">牌桌</h2>
+        <div id="seats" class="seats"></div>
+
+        <div class="track-wrap">
+          <h3>任务进度</h3>
+          <ol id="mission-track" class="mission-track"></ol>
+          <p class="muted">
+            本轮出征 <strong id="team-size">2</strong> 人 · 否决
+            <strong id="reject-streak">0</strong>/5 · 第 <strong id="quest-round">1</strong> 轮
+          </p>
+        </div>
+
+        <div id="new-match" class="new-match">
+          <p class="muted">还没有进行中的对局。首次开始前，请先在“模型设置”里配置模型与密钥。</p>
+          <button id="start-match" class="btn primary" type="button">开始新对局</button>
+        </div>
+      </section>
+
+      <section class="panel table-panel" aria-labelledby="feed-title">
+        <h2 id="feed-title">公屏</h2>
+        <ol id="feed" class="feed" aria-live="polite"></ol>
+        <div id="banner" class="banner hidden" role="alert"></div>
+        <div id="actions" class="actions"></div>
+      </section>
+
+      <aside class="panel private-panel" aria-labelledby="private-title">
+        <h2 id="private-title">私密视野</h2>
+        <div id="identity" class="identity"></div>
+        <div id="vision" class="vision"></div>
+        <div id="terminal" class="terminal hidden"></div>
+      </aside>
+    </main>
+
+    <dialog id="settings" class="settings-dialog" aria-labelledby="settings-title">
+      <form id="settings-form" class="settings-form">
+        <header class="dialog-head">
+          <div>
+            <h2 id="settings-title">模型设置</h2>
+            <p class="muted">支持一个 DeepSeek 官方 Messages 档案 + 多套 OpenAI 兼容网关；密钥只写入本地受保护凭据库，接口不会回传明文。</p>
+          </div>
+          <button id="close-settings" class="btn ghost" type="button">关闭</button>
+        </header>
+
+        <div id="settings-status" class="settings-status" role="status"></div>
+
+        <section class="settings-section">
+          <div class="section-head">
+            <h3>模型档案</h3>
+            <div class="inline">
+              <select id="new-profile-kind" class="input">
+                <option value="openai-compatible">OpenAI 兼容网关</option>
+                <option value="deepseek-official">DeepSeek 官方（Messages）</option>
+              </select>
+              <button id="add-profile" class="btn" type="button">添加档案</button>
+            </div>
+          </div>
+          <div id="profiles" class="profiles"></div>
+        </section>
+
+        <section class="settings-section">
+          <h3>默认模型与按角色覆盖</h3>
+          <label class="field">
+            <span>全局默认模型</span>
+            <select id="default-profile" class="input"></select>
+          </label>
+          <div id="role-overrides" class="role-grid"></div>
+        </section>
+
+        <section class="settings-section">
+          <h3>API 密钥</h3>
+          <p class="muted">按引用名保存到 0600 受保护凭据库；留空表示不修改已保存的密钥。</p>
+          <div id="credentials" class="credentials"></div>
+        </section>
+
+        <footer class="dialog-foot">
+          <div id="settings-output" class="settings-output" role="status"></div>
+          <div class="inline">
+            <button id="validate-config" class="btn" type="button">校验</button>
+            <button id="save-config" class="btn primary" type="submit">保存</button>
+          </div>
+        </footer>
+      </form>
+    </dialog>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

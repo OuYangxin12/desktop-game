@@ -1,0 +1,14 @@
+{
+  "name": "@avalon/agent-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Isolated DeepSeek Harness agent runtime for the Avalon tabletop MVP: user-defined model profiles, per-role routing, credential isolation and structured agent turns.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "../../deepseek-harness/node_modules/.bin/tsc --noEmit -p tsconfig.json",
+    "spec": "TSX_TSCONFIG_PATH=../../deepseek-harness/tsconfig.base.json node --import ../../deepseek-harness/node_modules/tsx/dist/esm/index.mjs --test ../../tests/spec/model-routing.test.ts"
+  }
+}
