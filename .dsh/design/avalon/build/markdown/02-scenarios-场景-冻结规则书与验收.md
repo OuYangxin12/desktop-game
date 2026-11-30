@@ -71,7 +71,7 @@ M0 源码与隔离验证已证实：SDK 支持目录与进程隔离（`README.zh
 | --- | --- |
 | a.dsh-multi-session | 【已在离线 Mock 验证】单 DSH 子进程通过自定义 Cordis 插件在 agent/created 钩子内按 Session 注入系统提示词与模型选择，可稳定隔离多角色上下文并较 3 进程方案节省 57% 内存（见 f.spike-mode-a）。若 5 角色并发压测出现异常，再评估按需拆池。 |
 | a.dsh-node-runtime | 【已验证】项目显式调用 /home/oyx/.nvm/versions/node/v24.22.3/bin 与 corepack pnpm 11.28.5 并执行 build:native-system 后，可完全脱离宿主默认 Shell 与 ~/.dsh 独立运行（见 f.spike-native-system）。 |
-| a.dsh-custom-model | 【离线双协议已验证，真实网关待实测】DSH 的 llm-deepseek-api-key（Messages 协议）与 llm-pi-ai（openai-completions 协议）已在同进程内完成多网关路由验证；真实第三方模型网关的格式稳定率与延迟将在用户配置测试模型后由 is.real-model-baseline 补测。 |
+| a.dsh-custom-model | 【离线双协议与 OpenCode 单次真实调用已验证】DSH 的 llm-deepseek-api-key 与 llm-pi-ai 已完成同进程多网关路由验证；OpenCode Go + deepseek-v4.1-flash 已完成 1 次真实单轮调用。其他真实网关兼容性、完整对局稳定率与延迟仍由 is.real-model-baseline 跟踪，不能由单次采样外推。 |
 
 #### 2.2 验收要求与追溯覆盖
 

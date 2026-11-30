@@ -6,7 +6,7 @@
 | tracker |  |
 | owner | 架构师【桌游】 |
 | reviewers | 项目经理（pm）、开发组长（tech-lead） |
-| status | draft（created 2026-11-28 / updated 2026-11-28） |
+| status | draft（created 2026-11-28 / updated 2026-11-30） |
 | target |  |
 | related | deepseek-harness/；spikes/dsh-spike/REPORT.md；tests/playtest/m1-avalon-rubric.md；.dsh/skills/meta-doc-driven-dev |
 
@@ -21,6 +21,7 @@
 | 0.7 | 2026-11-28 | 阶段 2 独立复核通过并关闸：wp.1-engine-core（engine-core + tt.spec-visibility-leak 5/5 全绿，零阿瓦隆硬编码）与 wp.1-model-config（tt.spec-model-routing 5/5 全绿，strace 209,755 行调用零命中宿主 ~/.dsh，日志与 JSONL 凭据零命中）置为 done，tt.spec-visibility-leak 与 tt.spec-model-routing 置为 exists；启动阶段 3（wp.1-avalon-5p 与 wp.1-web-ui）。 |
 | 0.8 | 2026-11-28 | 阶段 3 独立复核通过并关闸：wp.1-avalon-5p 与 wp.1-web-ui 置为 done，tt.spec-avalon-rules 与 tt.spec-e2e-5games 置为 exists；全仓根与 apps/web 类型检查 0 报错，10 套件 36 项测试全绿（含 5 局真实 HTTP/SSE+DSH 端到端回归与 strace 317,853 行零命中宿主 ~/.dsh）；进入阶段 4（项目经理独立验收审计与试玩准备，is.real-model-baseline 继续阻断 wp.1-playtest 直到用户配置真实模型密钥）。 |
 | 0.9 | 2026-11-28 | 阶段 4 技术验收由项目经理独立复核通过：根与 apps/web 类型检查零报错，全仓 10 套件 36 项测试全绿，render --check 与上游零改动检查通过，独立 strace 复跑 E2E 得 317,880 行调用且宿主 ~/.dsh 与 ~/.agents 零命中，源码抽检确认最小 env 白名单、安全 UI 投影与 0600 凭据存储；创建 tests/playtest/m1-avalon-rubric.md 并将 tt.spec-playtest-eval 置为 exists（仅表示规格存在，未执行、未通过）；明确有效完成率分母包含技术中止局，is.real-model-baseline 与 m.1 保持未关闭。 |
+| 1.0 | 2026-11-30 | 归档并提交真实网关修复 wp.1-hotfix-real-gateway：代码提交 67f558d715764b1bbabf688ee3c42196475097ee；修复 OpenCode 会话请求头、暂停局配置热重建、双 API Key 输入框、Base URL 端点规范化及上游错误透传；项目经理复跑两套 tsc 与 43/43 测试通过。开发组长真实单轮采样 completed（3741.59 ms，136/178/314 Token），仅作单次连通性与格式证据；完整真实对局基线、盲测试玩与 M1 关闸仍未完成。 |
 
 | 单元 | 文件 | 符号 | 相关事实 |
 | --- | --- | --- | --- |
@@ -32,7 +33,9 @@
 | u.spike-plugin | spikes/dsh-spike/avalon-session-plugin.ts | avalon-session-isolation | f.spike-mode-a |
 | u.spike-patch | spikes/dsh-spike/avalon-patch.cordis.yml | avalon-patch | f.spike-tool-strip |
 | u.engine-core | packages/engine/src/index.ts | GameEngine | f.engine-core-verified |
-| u.dsh-adapter | packages/agent-runtime/src/index.ts | DshAgentRuntime | f.model-routing-verified |
+| u.dsh-adapter | packages/agent-runtime/src/index.ts | DshAgentRuntime | f.model-routing-verified, f.opencode-real-single-turn |
+| u.session-plugin | packages/agent-runtime/src/session-plugin.ts | llm-pi-ai/request-headers | f.real-gateway-hotfix-verified |
+| u.web-settings | apps/web/public/app.js | collectSettingsPayload | — |
 | u.game-avalon | packages/games/avalon/src/index.ts | AvalonGameModule | f.avalon-rules-verified |
 | u.web-client | apps/web/src/engine-controller.ts | EngineAvalonController | f.e2e-5games-verified, f.m1-technical-acceptance |
 | u.playtest-rubric | tests/playtest/m1-avalon-rubric.md | tt.spec-playtest-eval | f.playtest-rubric-ready |
@@ -53,11 +56,13 @@
 | f.e2e-5games-verified | apps/web 默认接入真实 EngineAvalonController（GameEngine + AvalonGameModule + DshAgentRuntime），生产模式移除 /dev/pause；全仓 10 套件 36 项测试全绿（含 apps/web 19 项与 tt.spec-e2e-5games 5 局连续真实 HTTP/SSE+DSH 端到端回归含 AI 在途刷新与服务重启恢复），strace 317,853 行系统调用对宿主 ~/.dsh 与 ~/.agents 均零命中 | `engine-controller.ts:1-45` | verified |
 | f.m1-technical-acceptance | 项目经理在阶段 4 独立复跑根与 apps/web tsc --noEmit、全仓 10 套件 36 项测试（36/36 pass）及 render --check 全部通过；独立 strace 复跑 tt.spec-e2e-5games 得 317,880 行文件调用，对宿主 ~/.dsh 与 ~/.agents 均零命中；源码抽检确认生产 UI 经 getAvalonUiView 投影、DSH 子进程使用最小 env 白名单与隔离 HOME、凭据库为 0600 且接口仅回传脱敏状态。该结论仅为 M1 技术交付通过，不代表真实模型或盲测试玩已通过 | `package.json:9-20` | verified |
 | f.playtest-rubric-ready | 已创建真实模型基线与盲测试玩记录表，包含路由快照、逐局延迟/Token/重试/fallback、10 局定量记录、5 人行为差异反馈和调优闭环；当前 0/10 正式样本，未执行、未通过 | `m1-avalon-rubric.md:1-60` | verified |
+| f.real-gateway-hotfix-verified | wp.1-hotfix-real-gateway 已在代码提交 67f558d715764b1bbabf688ee3c42196475097ee 修复 OpenCode 会话请求头、自定义 headers、暂停局运行时热重建、双密钥输入合并、凭据清洗、Base URL 端点规范化及上游错误透传；项目经理独立复跑两套 tsc 零报错、全仓 10 套件 43/43 全绿，deepseek-harness 工作树无修改 | `session-plugin.ts:90-125` | verified |
+| f.opencode-real-single-turn | 开发组长使用本地受保护的 OpenCode Go 配置完成真实 DshAgentRuntime 单轮采样：finishReason=completed，返回合法 AgentTurnEnvelope；单次延迟 3741.59 ms，输入 136、输出 178、总计 314 Token，未打印密钥。该记录只证明单次连通性与格式，不关闭完整对局基线或试玩验收 | `runtime.ts:409-460` | verified |
 
 | from | 源 | 关系 | to | 目标 |
 | --- | --- | --- | --- | --- |
 | ri.dsh-adapter-cost | 【已大幅缓释】DSH 多 Session 隔离与提示词定制代价 | 由…跟踪 | is.dsh-per-session-prompt | 【已关闭】DSH 单进程内多 Session 差异化系统提示词注入方式 |
 | ri.node-version | 【已缓释】DSH 源码 Node 版本与原生文件锁依赖 | 由…跟踪 | is.node-runtime-choice | 【已关闭】独立运行时的 Node 版本与包管理选型 |
-| ri.latency-cost | 真实外部模型延迟、费用或结构化输出不稳定 | 由…跟踪 | is.real-model-baseline | 真实外部模型延迟、Token 成本与 JSON 输出稳定率基线未实测 |
+| ri.latency-cost | 真实外部模型整局延迟、费用或结构化输出不稳定 | 由…跟踪 | is.real-model-baseline | 真实外部模型完整对局基线与盲测试玩未完成 |
 | ri.info-leak | 跨角色私密信息或未亮票仓泄露 | 在…验证 | tt.spec-visibility-leak | tt.spec-visibility-leak |
-| is.real-model-baseline | 真实外部模型延迟、Token 成本与 JSON 输出稳定率基线未实测 | 阻塞 | wp.1-playtest | 组织 MVP 盲测试玩与体验达标验收 |
+| is.real-model-baseline | 真实外部模型完整对局基线与盲测试玩未完成 | 阻塞 | wp.1-playtest | 组织 MVP 盲测试玩与体验达标验收 |

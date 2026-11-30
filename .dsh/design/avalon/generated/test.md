@@ -7,7 +7,7 @@
 
 > 基于 DeepSeek Harness 隔离运行时构建单人多 Agent 对话桌游引擎，首期交付 5 人极简阿瓦隆并支持用户自定义模型
 
-> 版本 0.9 · 状态 draft · 更新 2026-11-28 · 单一事实来源 `design.xml`
+> 版本 1.0 · 状态 draft · 更新 2026-11-30 · 单一事实来源 `design.xml`
 
 > 本文档是**验收与测试方案**视图，从 `.dsh/design/avalon/design.xml` 按 `view="test"` 挑选生成；章节号与主文档一致，未包含的视图有：总体设计方案、演进与研发计划。
 
@@ -107,7 +107,7 @@ M0 源码与隔离验证已证实：SDK 支持目录与进程隔离（`README.zh
 | --- | --- |
 | a.dsh-multi-session | 【已在离线 Mock 验证】单 DSH 子进程通过自定义 Cordis 插件在 agent/created 钩子内按 Session 注入系统提示词与模型选择，可稳定隔离多角色上下文并较 3 进程方案节省 57% 内存（见 f.spike-mode-a）。若 5 角色并发压测出现异常，再评估按需拆池。 |
 | a.dsh-node-runtime | 【已验证】项目显式调用 /home/oyx/.nvm/versions/node/v24.22.3/bin 与 corepack pnpm 11.28.5 并执行 build:native-system 后，可完全脱离宿主默认 Shell 与 ~/.dsh 独立运行（见 f.spike-native-system）。 |
-| a.dsh-custom-model | 【离线双协议已验证，真实网关待实测】DSH 的 llm-deepseek-api-key（Messages 协议）与 llm-pi-ai（openai-completions 协议）已在同进程内完成多网关路由验证；真实第三方模型网关的格式稳定率与延迟将在用户配置测试模型后由 is.real-model-baseline 补测。 |
+| a.dsh-custom-model | 【离线双协议与 OpenCode 单次真实调用已验证】DSH 的 llm-deepseek-api-key 与 llm-pi-ai 已完成同进程多网关路由验证；OpenCode Go + deepseek-v4.1-flash 已完成 1 次真实单轮调用。其他真实网关兼容性、完整对局稳定率与延迟仍由 is.real-model-baseline 跟踪，不能由单次采样外推。 |
 
 ### 2.2 验收要求与追溯覆盖
 
@@ -149,7 +149,7 @@ M0 源码与隔离验证已证实：SDK 支持目录与进程隔离（`README.zh
             已通过（1/1 pass，已补充 GAME_OVER 前 getUiHumanView 他席角色零泄露断言，并在 tt.spec-avalon-rules 与 tt.spec-e2e-5games 对真实 5 人阿瓦隆包完成端到端回归）：验证 r.visibility-isolation、inv.zero-leak、inv.gm-blind 与 inv.blind-ballot-box（阻断性用例）。
            |
 | tt.spec-model-routing | `tests/spec/model-routing.test.ts` | M1 | 
-            已通过（5/5 pass，strace 209,755 行审计对宿主 ~/.dsh 与 ~/.agents 零命中，日志与 DSH JSONL 凭据扫描 0 命中）：验证 r.model-config 与 inv.no-secret-log，覆盖 3 档案双协议网关路由、按角色模型覆盖、非法配置前置阻断、AgentTurnDriver 单次尝试衔接与 JSONL 泄漏兜底清洗。
+            已通过（8/8 pass，并随全仓 43/43 回归通过；历史 strace 209,755 行审计对宿主 ~/.dsh 与 ~/.agents 零命中，日志与 DSH JSONL 凭据扫描 0 命中）：验证 r.model-config 与 inv.no-secret-log，覆盖 3 档案双协议路由、按角色覆盖、非法配置阻断、AgentTurnDriver 衔接、Base URL 规范化、上游错误透传、OpenCode 会话请求头与自定义 headers。
            |
 | tt.spec-e2e-5games | `tests/e2e/avalon-local-5games.test.ts` | M1 | 
             已通过（1/1 pass，12.3s；strace 317,853 行对宿主 ~/.dsh 与 ~/.agents 零命中）：通过真实 HTTP/SSE、EngineAvalonController 与单进程 DshAgentRuntime（双协议 Mock 网关）连续跑通 5 局（覆盖全部 5 种真人角色、等待期与 AI 运行期刷新、服务重启持久化恢复、重复提交幂等），断言无死锁、无角色错乱、零 privateThought 泄露、零终局前底牌泄露、零密钥泄露。
@@ -182,7 +182,7 @@ M0 源码与隔离验证已证实：SDK 支持目录与进程隔离（`README.zh
 | 1 | 【已关闭】DSH 单进程内多 Session 差异化系统提示词注入方式 | 已在 wp.0-dsh-spike 实测验证并关闭：采用方案 A（单 DSH 子进程 + 自定义 Cordis 插件 avalon-session-isolation 监听 agent/created 与 agent/request），单进程内存 208.8 MB 对比多进程 485.1 MB 节省约 57%，并跑通 tt.spec-dsh-smoke（见 f.spike-mode-a）。 | 已关闭，M1 的 packages/agent-runtime 直接复用该插件架构。 |
 | 2 | 【已关闭】独立运行时的 Node 版本与包管理选型 | 已在 wp.0-dsh-spike 实测验证并关闭：项目脚本显式绑定 /home/oyx/.nvm/versions/node/v24.22.3/bin 与 corepack pnpm 11.28.5，且在 deepseek-harness 内完成 pnpm install --frozen-lockfile 与 pnpm run build:native-system，零改动宿主默认环境（见 f.spike-native-system）。 | 已关闭，所有 M1 构建与测试脚本沿用该显式环境入口。 |
 | 3 | 【已关闭】5 人极简阿瓦隆首期角色配置 | 已按用户确认关闭：M1 冻结为 5 人极简配置（梅林 + 2 忠臣 vs 刺客 + 1 爪牙），详见 c.avalon-5p-rules；派西维尔与莫甘娜留至 M2（wp.2-avalon-ext）。 | 已关闭，随 wp.0-avalon-spec 接受项目经理 M0 终审。 |
-| 4 | 真实外部模型延迟、Token 成本与 JSON 输出稳定率基线未实测 | M1 技术交付与 Mock 自动化回归已通过，但真实外部模型仍未配置游戏专用测试凭据；真实延迟、Token 成本与 JSON 首次合规率保持“未验证”，不得引用 Mock 数值替代。 | 由用户在本地模型设置页配置测试模型后，按 tests/playtest/m1-avalon-rubric.md 第 4 节采集并复核全部试玩路由的基线，再执行 5 名非开发试玩者 × 2 局；两项完成前 wp.1-playtest 与 m.1 不得关闭。 |
+| 4 | 真实外部模型完整对局基线与盲测试玩未完成 | OpenCode Go + deepseek-v4.1-flash 已由开发组长完成 1 次真实单轮采样并返回合法 JSON；完整对局延迟、Token 成本、JSON 首次合规率、技术恢复与真人体验仍未验证，单次采样不得外推为整局结论。 | 沿用本地已保存的受保护配置，按 tests/playtest/m1-avalon-rubric.md 第 4 节完成全部试玩路由的完整对局基线，再执行 5 名非开发试玩者 × 2 局；两项完成前 wp.1-playtest 与 m.1 不得关闭。 |
 
 ## A. 附录：模型信息
 
@@ -192,7 +192,7 @@ M0 源码与隔离验证已证实：SDK 支持目录与进程隔离（`README.zh
 | tracker |  |
 | owner | 架构师【桌游】 |
 | reviewers | 项目经理（pm）、开发组长（tech-lead） |
-| status | draft（created 2026-11-28 / updated 2026-11-28） |
+| status | draft（created 2026-11-28 / updated 2026-11-30） |
 | target |  |
 | related | deepseek-harness/；spikes/dsh-spike/REPORT.md；tests/playtest/m1-avalon-rubric.md；.dsh/skills/meta-doc-driven-dev |
 
@@ -207,6 +207,7 @@ M0 源码与隔离验证已证实：SDK 支持目录与进程隔离（`README.zh
 | 0.7 | 2026-11-28 | 阶段 2 独立复核通过并关闸：wp.1-engine-core（engine-core + tt.spec-visibility-leak 5/5 全绿，零阿瓦隆硬编码）与 wp.1-model-config（tt.spec-model-routing 5/5 全绿，strace 209,755 行调用零命中宿主 ~/.dsh，日志与 JSONL 凭据零命中）置为 done，tt.spec-visibility-leak 与 tt.spec-model-routing 置为 exists；启动阶段 3（wp.1-avalon-5p 与 wp.1-web-ui）。 |
 | 0.8 | 2026-11-28 | 阶段 3 独立复核通过并关闸：wp.1-avalon-5p 与 wp.1-web-ui 置为 done，tt.spec-avalon-rules 与 tt.spec-e2e-5games 置为 exists；全仓根与 apps/web 类型检查 0 报错，10 套件 36 项测试全绿（含 5 局真实 HTTP/SSE+DSH 端到端回归与 strace 317,853 行零命中宿主 ~/.dsh）；进入阶段 4（项目经理独立验收审计与试玩准备，is.real-model-baseline 继续阻断 wp.1-playtest 直到用户配置真实模型密钥）。 |
 | 0.9 | 2026-11-28 | 阶段 4 技术验收由项目经理独立复核通过：根与 apps/web 类型检查零报错，全仓 10 套件 36 项测试全绿，render --check 与上游零改动检查通过，独立 strace 复跑 E2E 得 317,880 行调用且宿主 ~/.dsh 与 ~/.agents 零命中，源码抽检确认最小 env 白名单、安全 UI 投影与 0600 凭据存储；创建 tests/playtest/m1-avalon-rubric.md 并将 tt.spec-playtest-eval 置为 exists（仅表示规格存在，未执行、未通过）；明确有效完成率分母包含技术中止局，is.real-model-baseline 与 m.1 保持未关闭。 |
+| 1.0 | 2026-11-30 | 归档并提交真实网关修复 wp.1-hotfix-real-gateway：代码提交 67f558d715764b1bbabf688ee3c42196475097ee；修复 OpenCode 会话请求头、暂停局配置热重建、双 API Key 输入框、Base URL 端点规范化及上游错误透传；项目经理复跑两套 tsc 与 43/43 测试通过。开发组长真实单轮采样 completed（3741.59 ms，136/178/314 Token），仅作单次连通性与格式证据；完整真实对局基线、盲测试玩与 M1 关闸仍未完成。 |
 
 | 单元 | 文件 | 符号 | 相关事实 |
 | --- | --- | --- | --- |
@@ -218,7 +219,9 @@ M0 源码与隔离验证已证实：SDK 支持目录与进程隔离（`README.zh
 | u.spike-plugin | spikes/dsh-spike/avalon-session-plugin.ts | avalon-session-isolation | f.spike-mode-a |
 | u.spike-patch | spikes/dsh-spike/avalon-patch.cordis.yml | avalon-patch | f.spike-tool-strip |
 | u.engine-core | packages/engine/src/index.ts | GameEngine | f.engine-core-verified |
-| u.dsh-adapter | packages/agent-runtime/src/index.ts | DshAgentRuntime | f.model-routing-verified |
+| u.dsh-adapter | packages/agent-runtime/src/index.ts | DshAgentRuntime | f.model-routing-verified, f.opencode-real-single-turn |
+| u.session-plugin | packages/agent-runtime/src/session-plugin.ts | llm-pi-ai/request-headers | f.real-gateway-hotfix-verified |
+| u.web-settings | apps/web/public/app.js | collectSettingsPayload | — |
 | u.game-avalon | packages/games/avalon/src/index.ts | AvalonGameModule | f.avalon-rules-verified |
 | u.web-client | apps/web/src/engine-controller.ts | EngineAvalonController | f.e2e-5games-verified, f.m1-technical-acceptance |
 | u.playtest-rubric | tests/playtest/m1-avalon-rubric.md | tt.spec-playtest-eval | f.playtest-rubric-ready |
@@ -239,11 +242,13 @@ M0 源码与隔离验证已证实：SDK 支持目录与进程隔离（`README.zh
 | f.e2e-5games-verified | apps/web 默认接入真实 EngineAvalonController（GameEngine + AvalonGameModule + DshAgentRuntime），生产模式移除 /dev/pause；全仓 10 套件 36 项测试全绿（含 apps/web 19 项与 tt.spec-e2e-5games 5 局连续真实 HTTP/SSE+DSH 端到端回归含 AI 在途刷新与服务重启恢复），strace 317,853 行系统调用对宿主 ~/.dsh 与 ~/.agents 均零命中 | `engine-controller.ts:1-45` | verified |
 | f.m1-technical-acceptance | 项目经理在阶段 4 独立复跑根与 apps/web tsc --noEmit、全仓 10 套件 36 项测试（36/36 pass）及 render --check 全部通过；独立 strace 复跑 tt.spec-e2e-5games 得 317,880 行文件调用，对宿主 ~/.dsh 与 ~/.agents 均零命中；源码抽检确认生产 UI 经 getAvalonUiView 投影、DSH 子进程使用最小 env 白名单与隔离 HOME、凭据库为 0600 且接口仅回传脱敏状态。该结论仅为 M1 技术交付通过，不代表真实模型或盲测试玩已通过 | `package.json:9-20` | verified |
 | f.playtest-rubric-ready | 已创建真实模型基线与盲测试玩记录表，包含路由快照、逐局延迟/Token/重试/fallback、10 局定量记录、5 人行为差异反馈和调优闭环；当前 0/10 正式样本，未执行、未通过 | `m1-avalon-rubric.md:1-60` | verified |
+| f.real-gateway-hotfix-verified | wp.1-hotfix-real-gateway 已在代码提交 67f558d715764b1bbabf688ee3c42196475097ee 修复 OpenCode 会话请求头、自定义 headers、暂停局运行时热重建、双密钥输入合并、凭据清洗、Base URL 端点规范化及上游错误透传；项目经理独立复跑两套 tsc 零报错、全仓 10 套件 43/43 全绿，deepseek-harness 工作树无修改 | `session-plugin.ts:90-125` | verified |
+| f.opencode-real-single-turn | 开发组长使用本地受保护的 OpenCode Go 配置完成真实 DshAgentRuntime 单轮采样：finishReason=completed，返回合法 AgentTurnEnvelope；单次延迟 3741.59 ms，输入 136、输出 178、总计 314 Token，未打印密钥。该记录只证明单次连通性与格式，不关闭完整对局基线或试玩验收 | `runtime.ts:409-460` | verified |
 
 | from | 源 | 关系 | to | 目标 |
 | --- | --- | --- | --- | --- |
 | ri.dsh-adapter-cost | 【已大幅缓释】DSH 多 Session 隔离与提示词定制代价 | 由…跟踪 | is.dsh-per-session-prompt | 【已关闭】DSH 单进程内多 Session 差异化系统提示词注入方式 |
 | ri.node-version | 【已缓释】DSH 源码 Node 版本与原生文件锁依赖 | 由…跟踪 | is.node-runtime-choice | 【已关闭】独立运行时的 Node 版本与包管理选型 |
-| ri.latency-cost | 真实外部模型延迟、费用或结构化输出不稳定 | 由…跟踪 | is.real-model-baseline | 真实外部模型延迟、Token 成本与 JSON 输出稳定率基线未实测 |
+| ri.latency-cost | 真实外部模型整局延迟、费用或结构化输出不稳定 | 由…跟踪 | is.real-model-baseline | 真实外部模型完整对局基线与盲测试玩未完成 |
 | ri.info-leak | 跨角色私密信息或未亮票仓泄露 | 在…验证 | tt.spec-visibility-leak | tt.spec-visibility-leak |
-| is.real-model-baseline | 真实外部模型延迟、Token 成本与 JSON 输出稳定率基线未实测 | 阻塞 | wp.1-playtest | 组织 MVP 盲测试玩与体验达标验收 |
+| is.real-model-baseline | 真实外部模型完整对局基线与盲测试玩未完成 | 阻塞 | wp.1-playtest | 组织 MVP 盲测试玩与体验达标验收 |

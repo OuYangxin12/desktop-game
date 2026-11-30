@@ -3,7 +3,7 @@
   Agent 原生桌游项目（首期目标：阿瓦隆）结构化设计元。
   design.xml 是唯一手写事实源；generated/*.md 与 build/* 均由渲染器生成，禁止手改。
 -->
-<design-doc id="avalon-design" version="0.9" lang="zh-CN" status="draft"
+<design-doc id="avalon-design" version="1.0" lang="zh-CN" status="draft"
             doc-type="design" title="Agent 原生桌游平台与阿瓦隆设计方案"
             subtitle="基于 DeepSeek Harness 隔离运行时构建单人多 Agent 对话桌游引擎，首期交付 5 人极简阿瓦隆并支持用户自定义模型">
   <meta>
@@ -12,7 +12,7 @@
       <reviewer role="pm">项目经理</reviewer>
       <reviewer role="tech-lead">开发组长</reviewer>
     </reviewers>
-    <lifecycle status="draft" created="2026-11-28" updated="2026-11-28"/>
+    <lifecycle status="draft" created="2026-11-28" updated="2026-11-30"/>
     <context>
       <item k="target" v="本地单人桌面 Web 应用 + 独立隔离的 DeepSeek Harness 单进程运行时"/>
       <item k="scope" v="通用桌游核心引擎、DSH 隔离适配层、用户自定义模型配置、5 人极简阿瓦隆内容包及后续演进路线"/>
@@ -24,7 +24,7 @@
       <doc rel="playtest-rubric">tests/playtest/m1-avalon-rubric.md</doc>
       <doc rel="workflow">.dsh/skills/meta-doc-driven-dev</doc>
     </related>
-    <provenance>DSH 上游事实基于本地 deepseek-harness（0.2.3-alpha.2，工作树零修改）；M1 技术交付已由项目经理独立复跑根与 apps/web 类型检查、全仓 10 套件 36 项测试并通过源码红线抽检；试玩记录表 tests/playtest/m1-avalon-rubric.md 已创建。真实外部模型基线与 5 名非开发试玩者盲测均未执行，is.real-model-baseline 与 m.1 保持未关闭。</provenance>
+    <provenance>DSH 上游事实基于本地 deepseek-harness（0.2.3-alpha.2，工作树零修改）；真实网关缺陷修复已归档于 wp.1-hotfix-real-gateway，代码基准为 67f558d715764b1bbabf688ee3c42196475097ee，项目经理独立复跑根与 apps/web 类型检查、全仓 10 套件 43 项测试全绿。开发组长已完成 OpenCode Go 真实单轮采样，但完整真实对局基线与 5 名非开发试玩者盲测均未执行，is.real-model-baseline 与 m.1 保持未关闭。</provenance>
   </meta>
 
   <views>
@@ -33,7 +33,7 @@
     <view id="test" title="验收与测试方案" file=".dsh/design/avalon/generated/test.md"/>
   </views>
 
-  <codebase pin="workspace@uninitialized" branch="main" anchor="avalon">
+  <codebase pin="67f558d715764b1bbabf688ee3c42196475097ee" branch="main" anchor="avalon">
     <unit id="u.dsh-sdk-client" path="deepseek-harness/packages/sdk/client/README.zh.md" symbol="DeepSeekHarness" note="上游 DSH TypeScript SDK 客户端规范（只读参考）"/>
     <unit id="u.dsh-sdk-minimal" path="deepseek-harness/packages/bundle/sdk-minimal/cordis.patch.yml" symbol="sdk-minimal" note="上游 DSH 极简 SDK 配置树（只读参考）"/>
     <unit id="u.dsh-llm-group" path="deepseek-harness/packages/llm/README.zh.md" symbol="llm-pi-ai" note="上游 DSH LLM 适配器家族说明（只读参考）"/>
@@ -43,6 +43,8 @@
     <unit id="u.spike-patch" path="spikes/dsh-spike/avalon-patch.cordis.yml" symbol="avalon-patch" note="M0 验证用工具裁剪与多网关模型配置补丁"/>
     <unit id="u.engine-core" path="packages/engine/src/index.ts" symbol="GameEngine" note="已实现：确定性桌游状态机、回合调度、视野过滤器、封闭票仓、幂等锁与 E1-E9 降级控制"/>
     <unit id="u.dsh-adapter" path="packages/agent-runtime/src/index.ts" symbol="DshAgentRuntime" note="已实现：基于方案 A 单进程 Cordis 插件的 DSH 隔离运行层、自定义模型路由与凭据隔离"/>
+    <unit id="u.session-plugin" path="packages/agent-runtime/src/session-plugin.ts" symbol="llm-pi-ai/request-headers" note="已修复：OpenCode Go 按会话注入请求头，保留自定义非空请求头并调用 next()"/>
+    <unit id="u.web-settings" path="apps/web/public/app.js" symbol="collectSettingsPayload" note="已修复：合并卡片与凭据列表输入，避免空输入覆盖已填写密钥"/>
     <unit id="u.game-avalon" path="packages/games/avalon/src/index.ts" symbol="AvalonGameModule" note="已实现：5 人极简阿瓦隆规则包、差异化 AI 人设、盲态 GM 提示与 M1 安全 UI 投影"/>
     <unit id="u.web-client" path="apps/web/src/engine-controller.ts" symbol="EngineAvalonController" note="已实现：本地单人轻量 Web 桌游生产控制器、HTTP/SSE 服务（apps/web/src/server.ts）与零构建前端桌面（apps/web/public/）"/>
     <unit id="u.playtest-rubric" path="tests/playtest/m1-avalon-rubric.md" symbol="tt.spec-playtest-eval" note="已创建：真实模型基线采集表、5 人 × 2 局盲测记录与验收口径；尚未执行"/>
@@ -104,6 +106,15 @@
       <req ref="r.observability"/>
     </wp>
 
+    <wp id="wp.1-hotfix-real-gateway" name="修复真实 OpenCode Go 网关、配置热重建与凭据输入缺陷" milestone="m.1" owner="开发组长"
+        state="done" deps="wp.1-web-ui" impl="u.dsh-adapter">
+      <scope>修复自定义 OpenCode 路由缺少 x-opencode-session 导致 400/401、暂停局重试沿用旧运行时、设置页卡片 API Key 漏提交与同轮发现的 Base URL 端点后缀及上游错误分类问题；保存凭据前清理空白和 Bearer 前缀，未填 maxTokens 时不注入过低上限。</scope>
+      <exit>根与 apps/web tsc --noEmit 零报错，npm run test:all 10 套件 43/43 全绿；开发组长使用本地受保护配置完成 1 次真实 DSH 单轮调用并获得 completed 与合法 JSON；deepseek-harness 零修改，完整真实对局与盲测不在本工作包内。</exit>
+      <req ref="r.model-config"/>
+      <req ref="r.local-web-play"/>
+      <req ref="r.observability"/>
+    </wp>
+
     <wp id="wp.2-avalon-ext" name="阿瓦隆进阶角色扩展与赛后复盘视图" milestone="m.2" owner="开发组长"
         state="planned" deps="wp.1-playtest" impl="u.game-avalon">
       <scope>扩展阿瓦隆进阶角色（派西维尔、莫甘娜、莫德雷德、奥伯伦）、6 到 10 人局规则、通用存档管理与赛后掀底牌复盘视图（M2 起解锁查看 AI 隐藏身份与私密思考轨迹）。</scope>
@@ -137,6 +148,7 @@
     <change version="0.7" date="2026-11-28">阶段 2 独立复核通过并关闸：wp.1-engine-core（engine-core + tt.spec-visibility-leak 5/5 全绿，零阿瓦隆硬编码）与 wp.1-model-config（tt.spec-model-routing 5/5 全绿，strace 209,755 行调用零命中宿主 ~/.dsh，日志与 JSONL 凭据零命中）置为 done，tt.spec-visibility-leak 与 tt.spec-model-routing 置为 exists；启动阶段 3（wp.1-avalon-5p 与 wp.1-web-ui）。</change>
     <change version="0.8" date="2026-11-28">阶段 3 独立复核通过并关闸：wp.1-avalon-5p 与 wp.1-web-ui 置为 done，tt.spec-avalon-rules 与 tt.spec-e2e-5games 置为 exists；全仓根与 apps/web 类型检查 0 报错，10 套件 36 项测试全绿（含 5 局真实 HTTP/SSE+DSH 端到端回归与 strace 317,853 行零命中宿主 ~/.dsh）；进入阶段 4（项目经理独立验收审计与试玩准备，is.real-model-baseline 继续阻断 wp.1-playtest 直到用户配置真实模型密钥）。</change>
     <change version="0.9" date="2026-11-28">阶段 4 技术验收由项目经理独立复核通过：根与 apps/web 类型检查零报错，全仓 10 套件 36 项测试全绿，render --check 与上游零改动检查通过，独立 strace 复跑 E2E 得 317,880 行调用且宿主 ~/.dsh 与 ~/.agents 零命中，源码抽检确认最小 env 白名单、安全 UI 投影与 0600 凭据存储；创建 tests/playtest/m1-avalon-rubric.md 并将 tt.spec-playtest-eval 置为 exists（仅表示规格存在，未执行、未通过）；明确有效完成率分母包含技术中止局，is.real-model-baseline 与 m.1 保持未关闭。</change>
+    <change version="1.0" date="2026-11-30">归档并提交真实网关修复 wp.1-hotfix-real-gateway：代码提交 67f558d715764b1bbabf688ee3c42196475097ee；修复 OpenCode 会话请求头、暂停局配置热重建、双 API Key 输入框、Base URL 端点规范化及上游错误透传；项目经理复跑两套 tsc 与 43/43 测试通过。开发组长真实单轮采样 completed（3741.59 ms，136/178/314 Token），仅作单次连通性与格式证据；完整真实对局基线、盲测试玩与 M1 关闸仍未完成。</change>
   </changelog>
 
   <glossary>
@@ -152,7 +164,7 @@
   <assumptions>
     <assumption id="a.dsh-multi-session">【已在离线 Mock 验证】单 DSH 子进程通过自定义 Cordis 插件在 agent/created 钩子内按 Session 注入系统提示词与模型选择，可稳定隔离多角色上下文并较 3 进程方案节省 57% 内存（见 f.spike-mode-a）。若 5 角色并发压测出现异常，再评估按需拆池。</assumption>
     <assumption id="a.dsh-node-runtime">【已验证】项目显式调用 /home/oyx/.nvm/versions/node/v24.22.3/bin 与 corepack pnpm 11.28.5 并执行 build:native-system 后，可完全脱离宿主默认 Shell 与 ~/.dsh 独立运行（见 f.spike-native-system）。</assumption>
-    <assumption id="a.dsh-custom-model">【离线双协议已验证，真实网关待实测】DSH 的 llm-deepseek-api-key（Messages 协议）与 llm-pi-ai（openai-completions 协议）已在同进程内完成多网关路由验证；真实第三方模型网关的格式稳定率与延迟将在用户配置测试模型后由 is.real-model-baseline 补测。</assumption>
+    <assumption id="a.dsh-custom-model">【离线双协议与 OpenCode 单次真实调用已验证】DSH 的 llm-deepseek-api-key 与 llm-pi-ai 已完成同进程多网关路由验证；OpenCode Go + deepseek-v4.1-flash 已完成 1 次真实单轮调用。其他真实网关兼容性、完整对局稳定率与延迟仍由 is.real-model-baseline 跟踪，不能由单次采样外推。</assumption>
   </assumptions>
 
   <decisions>
@@ -276,6 +288,12 @@
     <fact id="f.playtest-rubric-ready" unit="u.playtest-rubric"
           claim="已创建真实模型基线与盲测试玩记录表，包含路由快照、逐局延迟/Token/重试/fallback、10 局定量记录、5 人行为差异反馈和调优闭环；当前 0/10 正式样本，未执行、未通过"
           ref="tests/playtest/m1-avalon-rubric.md#L1-L60" status="verified"/>
+    <fact id="f.real-gateway-hotfix-verified" unit="u.session-plugin"
+          claim="wp.1-hotfix-real-gateway 已在代码提交 67f558d715764b1bbabf688ee3c42196475097ee 修复 OpenCode 会话请求头、自定义 headers、暂停局运行时热重建、双密钥输入合并、凭据清洗、Base URL 端点规范化及上游错误透传；项目经理独立复跑两套 tsc 零报错、全仓 10 套件 43/43 全绿，deepseek-harness 工作树无修改"
+          ref="packages/agent-runtime/src/session-plugin.ts#L90-L125" status="verified"/>
+    <fact id="f.opencode-real-single-turn" unit="u.dsh-adapter"
+          claim="开发组长使用本地受保护的 OpenCode Go 配置完成真实 DshAgentRuntime 单轮采样：finishReason=completed，返回合法 AgentTurnEnvelope；单次延迟 3741.59 ms，输入 136、输出 178、总计 314 Token，未打印密钥。该记录只证明单次连通性与格式，不关闭完整对局基线或试玩验收"
+          ref="packages/agent-runtime/src/runtime.ts#L409-L460" status="verified"/>
   </evidence>
 
   <requirements>
@@ -491,7 +509,7 @@
           </test>
           <test id="tt.spec-model-routing" status="exists" kind="spec" milestone="m.1" stage="M1"
                 path="tests/spec/model-routing.test.ts">
-            已通过（5/5 pass，strace 209,755 行审计对宿主 ~/.dsh 与 ~/.agents 零命中，日志与 DSH JSONL 凭据扫描 0 命中）：验证 r.model-config 与 inv.no-secret-log，覆盖 3 档案双协议网关路由、按角色模型覆盖、非法配置前置阻断、AgentTurnDriver 单次尝试衔接与 JSONL 泄漏兜底清洗。
+            已通过（8/8 pass，并随全仓 43/43 回归通过；历史 strace 209,755 行审计对宿主 ~/.dsh 与 ~/.agents 零命中，日志与 DSH JSONL 凭据扫描 0 命中）：验证 r.model-config 与 inv.no-secret-log，覆盖 3 档案双协议路由、按角色覆盖、非法配置阻断、AgentTurnDriver 衔接、Base URL 规范化、上游错误透传、OpenCode 会话请求头与自定义 headers。
           </test>
           <test id="tt.spec-e2e-5games" status="exists" kind="e2e" milestone="m.1" stage="M1"
                 path="tests/e2e/avalon-local-5games.test.ts">
@@ -532,9 +550,9 @@
             <impact>多个 AI 缺乏立场差异或长篇大论会导致真人等待焦虑、失去博弈乐趣。</impact>
             <mitigation>强制“先私密思考、再公开表态”并限制发言字数与轮次（vr.e6-length-leak）；通过 wp.1-playtest 盲测校准，优先优化人设提示与博弈上下文，不盲目换更贵模型。</mitigation>
           </risk>
-          <risk id="ri.latency-cost" pri="P1" title="真实外部模型延迟、费用或结构化输出不稳定" owner="开发组长">
-            <impact>M0 尚未实测真实外部模型；部分中小模型可能不遵守 JSON 行动格式或响应过慢，触发频繁重试甚至降级中止。</impact>
-            <mitigation>引擎按 E3/E5/E9 做有界重试与降级中止（不让故障替玩家决定胜负）；追踪于 is.real-model-baseline，待用户配置测试模型后立即补采真实基线并调优提示与超时参数。</mitigation>
+          <risk id="ri.latency-cost" pri="P1" title="真实外部模型整局延迟、费用或结构化输出不稳定" owner="开发组长">
+            <impact>OpenCode Go 仅完成 1 次真实单轮采样；完整 5 人对局中的响应过慢、推理输出截断、JSON 不稳定与连续重试风险尚未实测。</impact>
+            <mitigation>引擎按 E3/E5/E9 做有界重试与降级中止；真实网关请求头与配置热重建缺陷已由 wp.1-hotfix-real-gateway 修复，完整对局基线继续由 is.real-model-baseline 阻断试玩验收。</mitigation>
           </risk>
           <risk id="ri.scope-creep" pri="P1" title="首期范围膨胀拖垮闭环交付" owner="项目经理">
             <impact>在 M1 尚未跑通前引入进阶角色、多人联机、道具系统或剧本编辑器，导致长期无法开玩。</impact>
@@ -581,9 +599,9 @@
           <state>已按用户确认关闭：M1 冻结为 5 人极简配置（梅林 + 2 忠臣 vs 刺客 + 1 爪牙），详见 c.avalon-5p-rules；派西维尔与莫甘娜留至 M2（wp.2-avalon-ext）。</state>
           <next>已关闭，随 wp.0-avalon-spec 接受项目经理 M0 终审。</next>
         </issue>
-        <issue n="4" id="is.real-model-baseline" title="真实外部模型延迟、Token 成本与 JSON 输出稳定率基线未实测" owner="项目经理">
-          <state>M1 技术交付与 Mock 自动化回归已通过，但真实外部模型仍未配置游戏专用测试凭据；真实延迟、Token 成本与 JSON 首次合规率保持“未验证”，不得引用 Mock 数值替代。</state>
-          <next>由用户在本地模型设置页配置测试模型后，按 tests/playtest/m1-avalon-rubric.md 第 4 节采集并复核全部试玩路由的基线，再执行 5 名非开发试玩者 × 2 局；两项完成前 wp.1-playtest 与 m.1 不得关闭。</next>
+        <issue n="4" id="is.real-model-baseline" title="真实外部模型完整对局基线与盲测试玩未完成" owner="项目经理">
+          <state>OpenCode Go + deepseek-v4.1-flash 已由开发组长完成 1 次真实单轮采样并返回合法 JSON；完整对局延迟、Token 成本、JSON 首次合规率、技术恢复与真人体验仍未验证，单次采样不得外推为整局结论。</state>
+          <next>沿用本地已保存的受保护配置，按 tests/playtest/m1-avalon-rubric.md 第 4 节完成全部试玩路由的完整对局基线，再执行 5 名非开发试玩者 × 2 局；两项完成前 wp.1-playtest 与 m.1 不得关闭。</next>
         </issue>
       </issues>
     </section>

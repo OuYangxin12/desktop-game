@@ -14,7 +14,7 @@
             已通过（1/1 pass，已补充 GAME_OVER 前 getUiHumanView 他席角色零泄露断言，并在 tt.spec-avalon-rules 与 tt.spec-e2e-5games 对真实 5 人阿瓦隆包完成端到端回归）：验证 r.visibility-isolation、inv.zero-leak、inv.gm-blind 与 inv.blind-ballot-box（阻断性用例）。
            |
 | tt.spec-model-routing | `tests/spec/model-routing.test.ts` | M1 | 
-            已通过（5/5 pass，strace 209,755 行审计对宿主 ~/.dsh 与 ~/.agents 零命中，日志与 DSH JSONL 凭据扫描 0 命中）：验证 r.model-config 与 inv.no-secret-log，覆盖 3 档案双协议网关路由、按角色模型覆盖、非法配置前置阻断、AgentTurnDriver 单次尝试衔接与 JSONL 泄漏兜底清洗。
+            已通过（8/8 pass，并随全仓 43/43 回归通过；历史 strace 209,755 行审计对宿主 ~/.dsh 与 ~/.agents 零命中，日志与 DSH JSONL 凭据扫描 0 命中）：验证 r.model-config 与 inv.no-secret-log，覆盖 3 档案双协议路由、按角色覆盖、非法配置阻断、AgentTurnDriver 衔接、Base URL 规范化、上游错误透传、OpenCode 会话请求头与自定义 headers。
            |
 | tt.spec-e2e-5games | `tests/e2e/avalon-local-5games.test.ts` | M1 | 
             已通过（1/1 pass，12.3s；strace 317,853 行对宿主 ~/.dsh 与 ~/.agents 零命中）：通过真实 HTTP/SSE、EngineAvalonController 与单进程 DshAgentRuntime（双协议 Mock 网关）连续跑通 5 局（覆盖全部 5 种真人角色、等待期与 AI 运行期刷新、服务重启持久化恢复、重复提交幂等），断言无死锁、无角色错乱、零 privateThought 泄露、零终局前底牌泄露、零密钥泄露。

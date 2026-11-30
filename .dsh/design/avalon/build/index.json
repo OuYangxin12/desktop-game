@@ -1,6 +1,6 @@
 {
  "title": "Agent 原生桌游平台与阿瓦隆设计方案",
- "version": "0.9",
+ "version": "1.0",
  "sections": [
   {
    "id": "s.1",
@@ -269,6 +269,22 @@
     "ref": "tests/playtest/m1-avalon-rubric.md#L1-L60",
     "status": "verified",
     "text": ""
+   },
+   {
+    "id": "f.real-gateway-hotfix-verified",
+    "unit": "u.session-plugin",
+    "claim": "wp.1-hotfix-real-gateway 已在代码提交 67f558d715764b1bbabf688ee3c42196475097ee 修复 OpenCode 会话请求头、自定义 headers、暂停局运行时热重建、双密钥输入合并、凭据清洗、Base URL 端点规范化及上游错误透传；项目经理独立复跑两套 tsc 零报错、全仓 10 套件 43/43 全绿，deepseek-harness 工作树无修改",
+    "ref": "packages/agent-runtime/src/session-plugin.ts#L90-L125",
+    "status": "verified",
+    "text": ""
+   },
+   {
+    "id": "f.opencode-real-single-turn",
+    "unit": "u.dsh-adapter",
+    "claim": "开发组长使用本地受保护的 OpenCode Go 配置完成真实 DshAgentRuntime 单轮采样：finishReason=completed，返回合法 AgentTurnEnvelope；单次延迟 3741.59 ms，输入 136、输出 178、总计 314 Token，未打印密钥。该记录只证明单次连通性与格式，不关闭完整对局基线或试玩验收",
+    "ref": "packages/agent-runtime/src/runtime.ts#L409-L460",
+    "status": "verified",
+    "text": ""
    }
   ],
   "condition": [
@@ -336,9 +352,9 @@
    {
     "id": "ri.latency-cost",
     "pri": "P1",
-    "title": "真实外部模型延迟、费用或结构化输出不稳定",
+    "title": "真实外部模型整局延迟、费用或结构化输出不稳定",
     "owner": "开发组长",
-    "text": "M0 尚未实测真实外部模型；部分中小模型可能不遵守 JSON 行动格式或响应过慢，触发频繁重试甚至降级中止。\n            引擎按 E3/E5/E9 做有界重试与降级中止（不让故障替玩家决定胜负）；追踪于 is.real-model-baseline，待用户配置测试模型后立即补采真实基线并调优提示与超时参数。"
+    "text": "OpenCode Go 仅完成 1 次真实单轮采样；完整 5 人对局中的响应过慢、推理输出截断、JSON 不稳定与连续重试风险尚未实测。\n            引擎按 E3/E5/E9 做有界重试与降级中止；真实网关请求头与配置热重建缺陷已由 wp.1-hotfix-real-gateway 修复，完整对局基线继续由 is.real-model-baseline 阻断试玩验收。"
    },
    {
     "id": "ri.scope-creep",
@@ -406,7 +422,7 @@
     "milestone": "m.1",
     "stage": "M1",
     "path": "tests/spec/model-routing.test.ts",
-    "text": "已通过（5/5 pass，strace 209,755 行审计对宿主 ~/.dsh 与 ~/.agents 零命中，日志与 DSH JSONL 凭据扫描 0 命中）：验证 r.model-config 与 inv.no-secret-log，覆盖 3 档案双协议网关路由、按角色模型覆盖、非法配置前置阻断、AgentTurnDriver 单次尝试衔接与 JSONL 泄漏兜底清洗。"
+    "text": "已通过（8/8 pass，并随全仓 43/43 回归通过；历史 strace 209,755 行审计对宿主 ~/.dsh 与 ~/.agents 零命中，日志与 DSH JSONL 凭据扫描 0 命中）：验证 r.model-config 与 inv.no-secret-log，覆盖 3 档案双协议路由、按角色覆盖、非法配置阻断、AgentTurnDriver 衔接、Base URL 规范化、上游错误透传、OpenCode 会话请求头与自定义 headers。"
    },
    {
     "id": "tt.spec-e2e-5games",
@@ -461,9 +477,9 @@
    {
     "n": "4",
     "id": "is.real-model-baseline",
-    "title": "真实外部模型延迟、Token 成本与 JSON 输出稳定率基线未实测",
+    "title": "真实外部模型完整对局基线与盲测试玩未完成",
     "owner": "项目经理",
-    "text": "M1 技术交付与 Mock 自动化回归已通过，但真实外部模型仍未配置游戏专用测试凭据；真实延迟、Token 成本与 JSON 首次合规率保持“未验证”，不得引用 Mock 数值替代。\n          由用户在本地模型设置页配置测试模型后，按 tests/playtest/m1-avalon-rubric.md 第 4 节采集并复核全部试玩路由的基线，再执行 5 名非开发试玩者 × 2 局；两项完成前 wp.1-playtest 与 m.1 不得关闭。"
+    "text": "OpenCode Go + deepseek-v4.1-flash 已由开发组长完成 1 次真实单轮采样并返回合法 JSON；完整对局延迟、Token 成本、JSON 首次合规率、技术恢复与真人体验仍未验证，单次采样不得外推为整局结论。\n          沿用本地已保存的受保护配置，按 tests/playtest/m1-avalon-rubric.md 第 4 节完成全部试玩路由的完整对局基线，再执行 5 名非开发试玩者 × 2 局；两项完成前 wp.1-playtest 与 m.1 不得关闭。"
    }
   ],
   "invariant": [
@@ -585,14 +601,14 @@
   ]
  },
  "progress": {
-  "total": 10,
+  "total": 11,
   "counts": {
-   "done": 6,
+   "done": 7,
    "doing": 1,
    "planned": 3,
    "blocked": 0
   },
-  "done_pct": 60,
+  "done_pct": 64,
   "milestones": [
    {
     "id": "m.0",
@@ -610,9 +626,9 @@
     "id": "m.1",
     "name": "M1 5 人极简阿瓦隆本地 MVP",
     "state": "doing",
-    "total": 5,
+    "total": 6,
     "counts": {
-     "done": 4,
+     "done": 5,
      "doing": 1,
      "planned": 0,
      "blocked": 0
