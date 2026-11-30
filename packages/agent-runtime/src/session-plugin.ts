@@ -15,6 +15,7 @@
  * @module @avalon/agent-runtime/session-plugin
  */
 
+import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 
 /**
@@ -37,10 +38,22 @@ interface AgentFacade {
   model: { select(selection: { provider: string; model: string }): void }
 }
 
+interface PiAiRequestHeaderContext {
+  provider: string
+  model: string
+  baseURL: string
+  sessionId?: string
+  purpose?: string
+}
+
 interface ContextFacade {
   agents: { list(): AgentFacade[] }
   systemPrompt: { getSectionOrder(name: string): number }
   on(eventName: 'agent/created', handler: (payload: { agent: AgentFacade }) => void): void
+  on(
+    eventName: 'llm-pi-ai/request-headers',
+    handler: (request: PiAiRequestHeaderContext, headers: Headers, next: () => Headers) => Headers,
+  ): void
 }
 
 /** Normalized per-session entry; unknown fields are ignored. */
@@ -77,7 +90,31 @@ function loadSessionConfig(): SessionConfigMap {
   return parsed as SessionConfigMap
 }
 
+function isOpenCodeHost(baseURL: string): boolean {
+  try {
+    const host = new URL(baseURL).hostname.toLowerCase()
+    return host === 'opencode.ai' || host.endsWith('.opencode.ai')
+  } catch {
+    return false
+  }
+}
+
 export function apply(ctx: ContextFacade): void {
+  ctx.on('llm-pi-ai/request-headers', (request, headers, next) => {
+    if (isOpenCodeHost(request.baseURL)) {
+      const sid = typeof request.sessionId === 'string' && request.sessionId.trim().length > 0
+        ? request.sessionId.trim()
+        : 'avalon-session'
+      if (!headers.has('x-opencode-session')) {
+        headers.set('x-opencode-session', sid)
+      }
+      if (!headers.has('x-opencode-request')) {
+        headers.set('x-opencode-request', randomUUID())
+      }
+    }
+    return next()
+  })
+
   const applyForAgent = (agent: AgentFacade) => {
     const entry = loadSessionConfig()[agent.id]
     if (!entry) return

@@ -16,6 +16,13 @@ import { FakeNode, installFakeDom, textOf } from './fake-dom.ts'
 
 interface AppModule {
   applyView(view: MatchView): void
+  renderSettings(config: unknown): void
+  collectSettingsPayload(): {
+    profiles: Array<Record<string, unknown>>
+    defaultProfileId: string
+    roleOverrides: Record<string, string>
+    credentials?: Record<string, string>
+  }
   state: { view: MatchView | null }
 }
 
@@ -209,5 +216,41 @@ describe('browser view rendering', () => {
       textOf(byId('terminal')),
     ].join('\n')
     assert.equal(texts.includes('privateThought'), false)
+  })
+
+  it('submits card apiKey input in collectSettingsPayload without letting empty bottom input drop it', () => {
+    app.renderSettings({
+      profiles: [{
+        id: 'gateway-1',
+        kind: 'openai-compatible',
+        displayName: 'OpenCode Go',
+        baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+        model: 'deepseek-v4.1-flash',
+        apiKeyRef: 'AVALON_GATEWAY_KEY_1',
+        maxTokens: null,
+        timeoutMs: 60000,
+        contextWindow: null,
+        credential: { configured: true, hint: '••••old1' },
+      }],
+      defaultProfileId: 'gateway-1',
+      roleOverrides: {},
+      credentialRefs: ['AVALON_GATEWAY_KEY_1'],
+      updatedAt: new Date().toISOString(),
+    })
+
+    const card = byId('profiles').querySelector('[data-profile-card="0"]')
+    assert.ok(card)
+    const cardApiKeyInput = card.querySelector('[data-field="apiKey"]')
+    assert.ok(cardApiKeyInput)
+    cardApiKeyInput.value = '  Bearer sk-card-new-9999  '
+
+    const payload = app.collectSettingsPayload()
+    assert.equal(payload.credentials?.AVALON_GATEWAY_KEY_1, 'Bearer sk-card-new-9999')
+
+    const bottomInput = byId('credentials').querySelector('[data-cred-input="AVALON_GATEWAY_KEY_1"]')
+    assert.ok(bottomInput)
+    bottomInput.value = 'sk-bottom-override-1111'
+    const payloadOverridden = app.collectSettingsPayload()
+    assert.equal(payloadOverridden.credentials?.AVALON_GATEWAY_KEY_1, 'sk-bottom-override-1111')
   })
 })

@@ -170,6 +170,8 @@ export interface GameController {
   abort(matchId: string, reason?: string): Promise<MatchView | undefined>
   /** Demo-only E9 trigger; the real engine pauses itself. */
   simulateTechPause?(matchId: string): MatchView | undefined
+  /** Close cached runtimes for paused matches so updated model settings apply on retry. */
+  invalidatePausedRuntimes?(): Promise<void>
   /** Persist/restore hook used by the server across restarts. */
   listMatchIds(): string[]
   /** Subscribe to state changes for SSE delivery. */

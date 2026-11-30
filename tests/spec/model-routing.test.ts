@@ -34,6 +34,7 @@ import {
   DshAgentRuntime,
   PROTECTED_STORE_FILE_MODE,
   createAgentTurnDriver,
+  normalizeProviderBaseUrl,
   parseAgentTurnEnvelope,
   truncatePublicSpeech,
   validateModelRouting,
@@ -47,6 +48,7 @@ import {
   startMockLlmGateway,
   type MockGatewayReply,
 } from '../../packages/agent-runtime/src/testing/mock-llm-gateway.ts'
+import { apply as applySessionPlugin } from '../../packages/agent-runtime/src/session-plugin.ts'
 
 const REPO_ROOT = resolve(import.meta.dirname, '../..')
 
@@ -811,5 +813,220 @@ describe('tt.spec-model-routing: custom model profiles, per-role routing and cre
       const text = readFileSync(file, 'utf8')
       for (const secret of ALL_SECRETS) assert.equal(text.includes(secret), false, `secret leaked in ${file}`)
     }
+  })
+
+  it('auto-normalizes trailing /chat/completions and /messages from baseUrl and succeeds against mock gateway', async () => {
+    assert.equal(
+      normalizeProviderBaseUrl('openai-compatible', 'https://opencode.ai/inference/openai/v1/chat/completions'),
+      'https://opencode.ai/inference/openai/v1',
+    )
+    assert.equal(
+      normalizeProviderBaseUrl('openai-compatible', 'https://opencode.ai/inference/openai/v1/Chat/Completions/'),
+      'https://opencode.ai/inference/openai/v1',
+    )
+    assert.equal(
+      normalizeProviderBaseUrl('deepseek-official', 'https://api.deepseek.com/anthropic/v1/messages/'),
+      'https://api.deepseek.com/anthropic/v1',
+    )
+
+    const tempRoot = mkdtempSync(join(tmpdir(), 'avalon-routing-norm-'))
+    cleanups.push(() => rmSync(tempRoot, { recursive: true, force: true }))
+
+    const mock = await startMockLlmGateway(makeResponder({ flakyCalls: 0 }))
+    cleanups.push(() => mock.close())
+
+    const storePath = join(tempRoot, 'credentials.json')
+    writeStore(storePath, { [STORE_REF_ALPHA]: SECRET_ALPHA })
+
+    const routing: ModelRoutingConfig = {
+      profiles: [{
+        id: 'pasted-endpoint',
+        kind: 'openai-compatible',
+        baseUrl: `${mock.openaiV1Url}/chat/completions/`,
+        model: 'alpha-model',
+        apiKeyRef: STORE_REF_ALPHA,
+      }],
+      defaultProfileId: 'pasted-endpoint',
+    }
+    const roles: AgentRoleBinding[] = [{ role: 'seat-1', systemPrompt: PERSONAS.merlin }]
+    const normalized = validateModelRouting(routing, roles)
+    assert.equal(normalized.profiles[0]?.profile.baseUrl, mock.openaiV1Url)
+
+    const runtime = new DshAgentRuntime({
+      matchId: 'm1-norm',
+      dshHome: join(tempRoot, 'dsh-home'),
+      stateDir: join(tempRoot, 'state'),
+      cwd: REPO_ROOT,
+      routing,
+      roles,
+      credentials: { storePath, envAllowlist: [] },
+      defaultTurnTimeoutMs: 10_000,
+    })
+    cleanups.push(() => runtime.close())
+
+    await runtime.preflight()
+    await runtime.start()
+
+    const turn = await runtime.runTurn('seat-1', '请提议 2 人出征队伍。')
+    assert.equal(turn.envelope?.action.type, 'propose_team')
+    assert.equal(mock.requests.length, 1)
+    const firstReq = mock.requests[0]
+    assert.ok(firstReq)
+    assert.equal(firstReq.path, '/v1/chat/completions')
+    await runtime.close()
+  })
+
+  it('propagates redacted real upstream error (HTTP 404/401) instead of generic finishReason error', async () => {
+    const tempRoot = mkdtempSync(join(tmpdir(), 'avalon-routing-err-'))
+    cleanups.push(() => rmSync(tempRoot, { recursive: true, force: true }))
+
+    const mock = await startMockLlmGateway((request) => {
+      const key = extractApiKeyHeader(request as never) ?? 'missing'
+      if (request.path.includes('/v1/')) {
+        return {
+          status: 404,
+          body: { error: { type: 'not_found_error', message: `route missing for token ${key}` } },
+        }
+      }
+      return { status: 401, body: { error: { message: `unauthorized ${key}` } } }
+    })
+    cleanups.push(() => mock.close())
+
+    const storePath = join(tempRoot, 'credentials.json')
+    writeStore(storePath, { [STORE_REF_ALPHA]: SECRET_ALPHA })
+
+    const runtime = new DshAgentRuntime({
+      matchId: 'm1-upstream-err',
+      dshHome: join(tempRoot, 'dsh-home'),
+      stateDir: join(tempRoot, 'state'),
+      cwd: REPO_ROOT,
+      routing: {
+        profiles: [{
+          id: 'bad-url',
+          kind: 'openai-compatible',
+          baseUrl: mock.openaiV1Url,
+          model: 'alpha-model',
+          apiKeyRef: STORE_REF_ALPHA,
+        }],
+        defaultProfileId: 'bad-url',
+      },
+      roles: [{ role: 'seat-1', systemPrompt: PERSONAS.merlin }],
+      credentials: { storePath, envAllowlist: [] },
+      defaultMaxAttempts: 1,
+      defaultTurnTimeoutMs: 10_000,
+    })
+    cleanups.push(() => runtime.close())
+    await runtime.start()
+
+    await assert.rejects(
+      () => runtime.runTurn('seat-1', '请开始第一轮。'),
+      (error: unknown) => {
+        assert.ok(error instanceof AgentTurnError)
+        assert.equal(error.code, 'ERR_AGENT_REQUEST_FAILED')
+        assert.equal(error.timedOut, false)
+        assert.match(error.message, /finishReason "error"/)
+        assert.match(error.message, /404|PI_AI_ERROR/)
+        for (const secret of ALL_SECRETS) assert.equal(error.message.includes(secret), false)
+        return true
+      },
+    )
+    await runtime.close()
+
+    const auditText = readFileSync(runtime.auditLogPath, 'utf8')
+    assert.match(auditText, /"code":"ERR_AGENT_REQUEST_FAILED"/)
+    assert.match(auditText, /404|PI_AI_ERROR/)
+    for (const secret of ALL_SECRETS) assert.equal(auditText.includes(secret), false)
+    for (const file of collectFiles(join(tempRoot, 'dsh-home', 'sessions'))) {
+      const text = readFileSync(file, 'utf8')
+      for (const secret of ALL_SECRETS) assert.equal(text.includes(secret), false, `secret leaked in ${file}`)
+    }
+  })
+
+  it('injects x-opencode-session for opencode.ai via llm-pi-ai/request-headers and forwards profile headers', async () => {
+    let headerHook: ((request: { provider: string; model: string; baseURL: string; sessionId?: string }, headers: Headers, next: () => Headers) => Headers) | undefined
+    applySessionPlugin({
+      agents: { list: () => [] },
+      systemPrompt: { getSectionOrder: () => 0 },
+      on(eventName: string, handler: (...args: any[]) => any) {
+        if (eventName === 'llm-pi-ai/request-headers') headerHook = handler
+      },
+    } as never)
+    assert.ok(headerHook, 'session plugin must register llm-pi-ai/request-headers listener')
+
+    // 1. opencode.ai auto-injects x-opencode-session and x-opencode-request when missing
+    const opencodeHeaders = new Headers()
+    headerHook(
+      { provider: 'avalon-gateway-1', model: 'deepseek-v4.1-flash', baseURL: 'https://opencode.ai/inference/go/openai/v1', sessionId: 'seat-1-abc' },
+      opencodeHeaders,
+      () => opencodeHeaders,
+    )
+    assert.equal(opencodeHeaders.get('x-opencode-session'), 'seat-1-abc')
+    assert.ok(opencodeHeaders.get('x-opencode-request'))
+
+    // 2. Non-opencode host stays untouched; preset x-opencode-session is preserved
+    const otherHeaders = new Headers()
+    headerHook(
+      { provider: 'avalon-local', model: 'm', baseURL: 'https://api.example.com/v1', sessionId: 'seat-1-abc' },
+      otherHeaders,
+      () => otherHeaders,
+    )
+    assert.equal(otherHeaders.has('x-opencode-session'), false)
+
+    const presetHeaders = new Headers({ 'x-opencode-session': 'preset-sid' })
+    headerHook(
+      { provider: 'avalon-gateway-1', model: 'deepseek-v4.1-flash', baseURL: 'https://sub.opencode.ai/v1', sessionId: 'seat-1-abc' },
+      presetHeaders,
+      () => presetHeaders,
+    )
+    assert.equal(presetHeaders.get('x-opencode-session'), 'preset-sid')
+
+    // 3. Real DSH child forwards profile.headers over HTTP (gateway rejects missing x-opencode-session with 400)
+    const tempRoot = mkdtempSync(join(tmpdir(), 'avalon-routing-headers-'))
+    cleanups.push(() => rmSync(tempRoot, { recursive: true, force: true }))
+    const baseResponder = makeResponder({ flakyCalls: 0 })
+    const mock = await startMockLlmGateway((request) => {
+      if (request.headers['x-opencode-session'] !== 'avalon-opencode-sid') {
+        return { status: 400, body: { error: { code: 'MissingSessionID', message: 'Missing x-opencode-session' } } }
+      }
+      return baseResponder(request)
+    })
+    cleanups.push(() => mock.close())
+
+    const storePath = join(tempRoot, 'credentials.json')
+    writeStore(storePath, { [STORE_REF_ALPHA]: SECRET_ALPHA })
+
+    const runtime = new DshAgentRuntime({
+      matchId: 'm1-headers',
+      dshHome: join(tempRoot, 'dsh-home'),
+      stateDir: join(tempRoot, 'state'),
+      cwd: REPO_ROOT,
+      routing: {
+        profiles: [{
+          id: 'opencode-go',
+          kind: 'openai-compatible',
+          baseUrl: mock.openaiV1Url,
+          model: 'alpha-model',
+          apiKeyRef: STORE_REF_ALPHA,
+          headers: {
+            'x-opencode-session': 'avalon-opencode-sid',
+            'x-custom-tag': 'avalon-m1',
+          },
+        }],
+        defaultProfileId: 'opencode-go',
+      },
+      roles: [{ role: 'seat-1', systemPrompt: PERSONAS.merlin }],
+      credentials: { storePath, envAllowlist: [] },
+      defaultTurnTimeoutMs: 10_000,
+    })
+    cleanups.push(() => runtime.close())
+    await runtime.start()
+
+    const turn = await runtime.runTurn('seat-1', '请提议 2 人出征队伍。')
+    assert.equal(turn.envelope?.action.type, 'propose_team')
+    const req = mock.requests[0]
+    assert.ok(req)
+    assert.equal(req.headers['x-opencode-session'], 'avalon-opencode-sid')
+    assert.equal(req.headers['x-custom-tag'], 'avalon-m1')
+    await runtime.close()
   })
 })

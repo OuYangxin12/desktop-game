@@ -186,6 +186,7 @@ export function createWebApp(options: WebAppOptions): WebApp {
     if (path === '/api/model-config' && method === 'PUT') {
       const body = await readJsonBody(request)
       const updated = modelConfig.update(body)
+      await controller.invalidatePausedRuntimes?.()
       sendJson(response, 200, { config: updated.config, validation: updated.validation })
       return
     }

@@ -119,6 +119,7 @@ export function renderRuntimePatch(routing: NormalizedRouting, pluginPath: strin
       '        providers:')
     for (const entry of routing.openaiProfiles) {
       const profile = entry.profile
+      const headerEntries = profile.headers === undefined ? [] : Object.entries(profile.headers)
       inserts.push(
         `          ${entry.providerRoute}:`,
         `            displayName: ${yamlString(profile.displayName ?? profile.id)}`,
@@ -126,6 +127,12 @@ export function renderRuntimePatch(routing: NormalizedRouting, pluginPath: strin
         '            api: openai-completions',
         `            baseURL: ${yamlString(profile.baseUrl)}`,
         `            defaultContextWindow: ${yamlNumber(profile.contextWindow ?? 131072)}`,
+        ...headerEntries.length === 0
+          ? []
+          : [
+              '            headers:',
+              ...headerEntries.map(([name, value]) => `              ${yamlString(name)}: ${yamlString(value)}`),
+            ],
         ...retryPolicyLines('            '),
         '            models:',
         `              - id: ${yamlString(profile.model)}`,

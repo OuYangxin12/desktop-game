@@ -41,7 +41,8 @@ function el(tag, props = {}, ...children) {
     if (key === 'class') node.className = value
     else if (key === 'text') node.textContent = value
     else if (key === 'dataset') Object.assign(node.dataset, value)
-    else if (key === 'disabled' || key === 'checked' || key === 'value' || key === 'rows') node[key] = value
+    else if (key === 'disabled' || key === 'checked' || key === 'rows') node[key] = value
+    else if (key === 'value') node.value = value === undefined || value === null ? '' : String(value)
     else if (key.startsWith('on') && typeof value === 'function') node.addEventListener(key.slice(2), value)
     else if (value !== undefined && value !== null) node.setAttribute(key, String(value))
   }
@@ -632,7 +633,7 @@ function renderSettings(config) {
 
 function readProfileCards() {
   return [...document.querySelectorAll('[data-profile-card]')].map((card) => {
-    const read = (name) => card.querySelector(`[data-field="${name}"]`).value.trim()
+    const read = (name) => String(card.querySelector(`[data-field="${name}"]`)?.value ?? '').trim()
     return {
       id: read('id'),
       kind: read('kind'),
@@ -643,6 +644,7 @@ function readProfileCards() {
       maxTokens: read('maxTokens'),
       timeoutMs: read('timeoutMs'),
       contextWindow: read('contextWindow'),
+      apiKey: read('apiKey'),
       credential: {
         configured: card.querySelector('[data-cred-configured]')?.value === 'true',
         hint: card.querySelector('[data-field="apiKey"]').dataset.hint ?? null,
@@ -694,10 +696,10 @@ function profileCard(profile, index) {
         ['deepseek-official', 'DeepSeek 官方 Messages'],
       ]),
       field('显示名称', 'displayName', profile.displayName, 'text', '例如：本地 Qwen'),
-      field('Base URL', 'baseUrl', profile.baseUrl, 'text', 'http://127.0.0.1:8000/v1'),
+      field('Base URL（API 根路径，如 .../v1）', 'baseUrl', profile.baseUrl, 'text', 'https://api.example.com/v1（不含 /chat/completions）'),
       field('模型名', 'model', profile.model, 'text', 'qwen3-32b'),
       field('凭据引用名', 'apiKeyRef', profile.apiKeyRef, 'text', 'AVALON_MODEL_KEY'),
-      field('maxTokens', 'maxTokens', profile.maxTokens, 'number'),
+      field('maxTokens', 'maxTokens', profile.maxTokens, 'number', '留空不限（推理模型建议 >= 4096）'),
       field('timeoutMs', 'timeoutMs', profile.timeoutMs, 'number'),
       field('contextWindow', 'contextWindow', profile.contextWindow, 'number'),
     ),
@@ -762,7 +764,8 @@ function renderCredentials(profiles) {
 }
 
 function collectSettingsPayload() {
-  const profiles = readProfileCards().map((profile) => ({
+  const cards = readProfileCards()
+  const profiles = cards.map((profile) => ({
     id: profile.id,
     kind: profile.kind,
     ...(profile.displayName.length > 0 ? { displayName: profile.displayName } : {}),
@@ -778,8 +781,15 @@ function collectSettingsPayload() {
     if (select.value !== '') roleOverrides[select.dataset.role] = select.value
   })
   const credentials = {}
+  for (const profile of cards) {
+    if (profile.apiKeyRef.length > 0 && profile.apiKey.length > 0) {
+      credentials[profile.apiKeyRef] = profile.apiKey
+    }
+  }
   document.querySelectorAll('[data-cred-input]').forEach((input) => {
-    if (input.value.trim().length > 0) credentials[input.dataset.credInput] = input.value.trim()
+    const ref = input.dataset.credInput
+    const value = input.value.trim()
+    if (ref && value.length > 0) credentials[ref] = value
   })
   return {
     profiles,
@@ -858,4 +868,4 @@ $('settings-form').addEventListener('submit', (event) => { void saveSettings(eve
 void restoreMatch()
 
 // 供无头渲染自测使用；浏览器中这些导出不影响页面行为。
-export { applyView, render, state, renderSettings }
+export { applyView, render, state, renderSettings, collectSettingsPayload }

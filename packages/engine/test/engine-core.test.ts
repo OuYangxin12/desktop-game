@@ -403,4 +403,74 @@ describe('packages/engine generic core', () => {
       assert.equal(txt.includes(secret), false, `Secret leaked into ${f}`)
     }
   })
+
+  it('distinguishes non-timeout driver errors (ERR_AGENT_REQUEST_FAILED) from genuine timeouts (ERR_AGENT_TIMEOUT)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'engine-req-fail-'))
+    dirs.push(dir)
+    const mod = createToyModule()
+    const secret = 'sk-driver-leak-000111'
+    const engine = new GameEngine({
+      dataDir: dir,
+      defaultAgentTimeoutMs: 35,
+      retryBackoffMs: 1,
+      seatWindowFallbackLimit: 1,
+      tableWindowFallbackLimit: 3,
+      secretValuesToRedact: [secret],
+    })
+
+    engine.createMatch(mod, {
+      matchId: 'm-req-fail',
+      seed: 'seed-req-fail',
+      participants: [
+        { seatId: 'p1', kind: 'ai' },
+        { seatId: 'p2', kind: 'ai' },
+        { seatId: 'p3', kind: 'ai' },
+      ],
+    })
+
+    const upstreamErr = Object.assign(
+      new Error(`model turn ended with finishReason "error": PI_AI_ERROR: 404 status code (no body) ${secret}`),
+      { code: 'ERR_AGENT_REQUEST_FAILED' },
+    )
+    const requestFailDriver: AgentTurnDriver = {
+      async runTurn() {
+        throw upstreamErr
+      },
+    }
+
+    const r1 = await engine.runAiTurn('m-req-fail', mod, 'p1', requestFailDriver)
+    assert.equal(r1.ok, false)
+    if (!r1.ok) {
+      assert.equal(r1.pausedOrAborted, 'PAUSED_TECH_ERROR')
+      assert.equal(r1.error.code, 'ERR_AGENT_REQUEST_FAILED')
+      assert.equal(r1.error.message.includes('PI_AI_ERROR: 404 status code (no body)'), true)
+      assert.equal(r1.error.message.includes(secret), false)
+      assert.equal(r1.snapshot.pausedContext?.triggerReason.includes('ERR_AGENT_REQUEST_FAILED'), true)
+    }
+
+    const resumed = engine.resumeFromTechError('m-req-fail', 'retry')
+    assert.equal(resumed.ok, true)
+
+    const hangingDriver: AgentTurnDriver = {
+      async runTurn(_req, signal) {
+        return new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+        })
+      },
+    }
+
+    const r2 = await engine.runAiTurn('m-req-fail', mod, 'p1', hangingDriver)
+    assert.equal(r2.ok, false)
+    if (!r2.ok) {
+      assert.equal(r2.pausedOrAborted, 'PAUSED_TECH_ERROR')
+      assert.equal(r2.error.code, 'ERR_AGENT_TIMEOUT')
+      assert.equal(r2.snapshot.pausedContext?.triggerReason.includes('ERR_AGENT_TIMEOUT'), true)
+    }
+
+    const matchDir = join(dir, 'matches', 'm-req-fail')
+    for (const f of readdirSync(matchDir)) {
+      const txt = readFileSync(join(matchDir, f), 'utf8')
+      assert.equal(txt.includes(secret), false, `Secret leaked into ${f}`)
+    }
+  })
 })

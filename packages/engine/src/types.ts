@@ -22,6 +22,7 @@ export type EngineErrorCode =
   | 'ERR_TECH_RESUME_EXHAUSTED'
   | 'ERR_TURN_IN_FLIGHT'
   | 'ERR_AGENT_TIMEOUT'
+  | 'ERR_AGENT_REQUEST_FAILED'
 
 export interface EngineError {
   code: EngineErrorCode | string

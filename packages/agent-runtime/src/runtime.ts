@@ -191,6 +191,63 @@ function collectJsonlFiles(dir: string): string[] {
   return files
 }
 
+function readErrorFields(obj: unknown): { code?: string; message?: string } {
+  if (typeof obj !== 'object' || obj === null) return {}
+  const record = obj as Record<string, unknown>
+  const code = typeof record.code === 'string' && record.code.trim() !== '' ? record.code.trim() : undefined
+  const message = typeof record.message === 'string' && record.message.trim() !== '' ? record.message.trim() : undefined
+  return { ...(code === undefined ? {} : { code }), ...(message === undefined ? {} : { message }) }
+}
+
+/** Extract and redact upstream LLM/gateway failure info from DSH turn events. */
+function extractUpstreamTurnError(
+  events: readonly unknown[] | undefined,
+  redactor: Redactor,
+): { code?: string; message?: string } {
+  if (!Array.isArray(events)) return {}
+  let code: string | undefined
+  let message: string | undefined
+
+  // Scan backwards so `turn/end` takes precedence, then fall back to `assistant/attempt` finish failure.
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const ev = events[i]
+    if (typeof ev !== 'object' || ev === null) continue
+    const record = ev as Record<string, unknown>
+    const data = typeof record.data === 'object' && record.data !== null ? (record.data as Record<string, unknown>) : undefined
+    if (data === undefined) continue
+
+    if (record.type === 'turn/end') {
+      const reason = typeof data.reason === 'object' && data.reason !== null ? (data.reason as Record<string, unknown>) : undefined
+      if (reason !== undefined) {
+        const extracted = readErrorFields(reason.error ?? reason.failure)
+        code ??= extracted.code
+        message ??= extracted.message
+      }
+    } else if (record.type === 'assistant/attempt' && Array.isArray(data.stream)) {
+      for (let j = data.stream.length - 1; j >= 0; j -= 1) {
+        const item = data.stream[j]
+        if (typeof item !== 'object' || item === null) continue
+        const chunk = (item as Record<string, unknown>).type === 'finish'
+          ? (item as Record<string, unknown>)
+          : ((item as Record<string, unknown>).chunk as Record<string, unknown> | undefined)
+        if (typeof chunk !== 'object' || chunk === null || chunk.type !== 'finish') continue
+        const reason = typeof chunk.reason === 'object' && chunk.reason !== null ? (chunk.reason as Record<string, unknown>) : undefined
+        if (reason !== undefined) {
+          const extracted = readErrorFields(reason.failure ?? reason.error)
+          code ??= extracted.code
+          message ??= extracted.message
+        }
+      }
+    }
+    if (code !== undefined && message !== undefined) break
+  }
+
+  return {
+    ...(code === undefined ? {} : { code: redactor.redactText(code) }),
+    ...(message === undefined ? {} : { message: redactor.redactText(message) }),
+  }
+}
+
 /** Classify a thrown turn failure without leaking its payload. */
 function classifyTurnError(error: unknown): {
   code: AgentRuntimeErrorCode
@@ -441,6 +498,7 @@ export class DshAgentRuntime {
     let lastMessage = 'agent turn failed'
     let lastTimedOut = false
     let lastRawText = ''
+    let lastUpstreamDetails: Record<string, unknown> = {}
     const warnings: string[] = []
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -470,10 +528,23 @@ export class DshAgentRuntime {
         lastRawText = rawText
 
         if (result.finishReason !== 'completed') {
+          const upstream = extractUpstreamTurnError(result.events, this.redactor)
+          const upstreamDetail = [upstream.code, upstream.message].filter((v): v is string => v !== undefined).join(': ')
+          const message = upstreamDetail === ''
+            ? `model turn ended with finishReason "${String(result.finishReason)}"`
+            : `model turn ended with finishReason "${String(result.finishReason)}": ${upstreamDetail}`
           throw new AgentRuntimeError(
             'ERR_AGENT_REQUEST_FAILED',
-            `model turn ended with finishReason "${String(result.finishReason)}"`,
-            { details: { role, finishReason: result.finishReason, attempt } },
+            message,
+            {
+              details: {
+                role,
+                finishReason: result.finishReason,
+                attempt,
+                ...(upstream.code === undefined ? {} : { upstreamCode: upstream.code }),
+                ...(upstream.message === undefined ? {} : { upstreamMessage: upstream.message }),
+              },
+            },
           )
         }
 
@@ -546,6 +617,18 @@ export class DshAgentRuntime {
         lastCode = classified.code
         lastTimedOut = classified.timedOut
         lastMessage = this.redactor.redactText(classified.message)
+        if (error instanceof AgentRuntimeError) {
+          const nextDetails: Record<string, unknown> = {}
+          if (typeof error.details.upstreamCode === 'string') {
+            nextDetails.upstreamCode = this.redactor.redactText(error.details.upstreamCode)
+          }
+          if (typeof error.details.upstreamMessage === 'string') {
+            nextDetails.upstreamMessage = this.redactor.redactText(error.details.upstreamMessage)
+          }
+          lastUpstreamDetails = nextDetails
+        } else {
+          lastUpstreamDetails = {}
+        }
         this.recordFailure(role, classified.code, classified.timedOut)
         this.audit?.write('turn_failed', {
           role,
@@ -583,6 +666,7 @@ export class DshAgentRuntime {
         sessionId: route.sessionId,
         profileId: route.profileId,
         rawText: lastRawText.slice(0, 2_000),
+        ...lastUpstreamDetails,
       },
     })
   }

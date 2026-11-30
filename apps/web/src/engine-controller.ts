@@ -607,6 +607,8 @@ export class EngineAvalonController implements GameController {
   async resume(matchId: string): Promise<MatchView | undefined> {
     if (!this.matchIds.has(matchId)) return undefined
     const view = await this.withMatchLock(matchId, async () => {
+      // Rebuild the DSH runtime on resume so updated model-config/credentials take effect immediately.
+      await this.closeMatchRuntime(matchId)
       const snap = this.engine.getSnapshot<AvalonState>(matchId)
       if (snap.lifecycleStatus === 'PAUSED_TECH_ERROR') {
         this.engine.resumeFromTechError(matchId, 'retry')
@@ -615,6 +617,17 @@ export class EngineAvalonController implements GameController {
     })
     this.ensureAiLoopRunning(matchId)
     return view
+  }
+
+  async invalidatePausedRuntimes(): Promise<void> {
+    for (const matchId of [...this.runtimes.keys()]) {
+      await this.withMatchLock(matchId, async () => {
+        const snap = this.engine.getSnapshot<AvalonState>(matchId)
+        if (snap.lifecycleStatus === 'PAUSED_TECH_ERROR') {
+          await this.closeMatchRuntime(matchId)
+        }
+      })
+    }
   }
 
   async abort(matchId: string, _reason?: string): Promise<MatchView | undefined> {

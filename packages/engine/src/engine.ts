@@ -31,6 +31,21 @@ import type {
 } from './types.ts'
 import { type ReadBallotBoxResult, sanitizePayload, VisibilityFilter } from './visibility-filter.ts'
 
+function classifyDriverErrorCode(err: unknown): 'ERR_AGENT_TIMEOUT' | 'ERR_AGENT_REQUEST_FAILED' {
+  if (typeof err === 'object' && err !== null) {
+    const code = (err as { code?: unknown }).code
+    if (code === 'ERR_AGENT_TIMEOUT') return 'ERR_AGENT_TIMEOUT'
+    if (code === 'ERR_AGENT_REQUEST_FAILED') return 'ERR_AGENT_REQUEST_FAILED'
+    const name = (err as { name?: unknown }).name
+    if (name === 'TimeoutError') return 'ERR_AGENT_TIMEOUT'
+  }
+  const msg = err instanceof Error ? err.message : String(err)
+  if (msg.includes('ERR_AGENT_TIMEOUT') || /\btimed out\b/i.test(msg)) {
+    return 'ERR_AGENT_TIMEOUT'
+  }
+  return 'ERR_AGENT_REQUEST_FAILED'
+}
+
 interface MatchRecord<TState = unknown> {
   snapshot: PersistedMatchSnapshot<TState>
   events: GameEvent[]
@@ -1010,8 +1025,9 @@ export class GameEngine {
           }
         } catch (err) {
           totalDurationMs += Math.round(performance.now() - t0)
+          const code = classifyDriverErrorCode(err)
           const msg = redactSecretsInText(err instanceof Error ? err.message : String(err), this.secretsToRedact)
-          lastRetryError = { code: 'ERR_AGENT_TIMEOUT', message: msg, retryableForAi: true }
+          lastRetryError = { code, message: msg, retryableForAi: true }
           lastFailureCategory = 'timeout'
           if (timeoutRetriesUsed < this.maxTimeoutRetries) {
             timeoutRetriesUsed += 1

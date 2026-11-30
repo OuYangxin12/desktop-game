@@ -95,6 +95,9 @@ export class FakeNode {
 
   setAttribute(name: string, value: string): void {
     this.attrs[name] = value
+    if (name.startsWith('data-')) {
+      this.dataset[toCamelCase(name.slice(5))] = value
+    }
   }
 
   getAttribute(name: string): string | null {
@@ -130,7 +133,28 @@ function makeText(text: string): FakeNode {
   return node
 }
 
+function toCamelCase(name: string): string {
+  return name.replace(/-([a-z])/g, (_m, ch: string) => ch.toUpperCase())
+}
+
 function matchesSelector(node: FakeNode, selector: string): boolean {
+  if (selector.includes(' ')) {
+    const parts = selector.trim().split(/\s+/)
+    const last = parts[parts.length - 1]
+    if (!last || !matchesSelector(node, last)) return false
+    let ancestor = node.parent
+    for (let i = parts.length - 2; i >= 0; i -= 1) {
+      const part = parts[i]
+      if (!part) continue
+      while (ancestor && !matchesSelector(ancestor, part)) ancestor = ancestor.parent
+      if (!ancestor) return false
+      ancestor = ancestor.parent
+    }
+    return true
+  }
+  if (selector.startsWith('#')) {
+    return node.attrs.id === selector.slice(1)
+  }
   if (/^[a-zA-Z][a-zA-Z0-9-]*$/.test(selector)) return node.tagName === selector.toLowerCase()
   if (selector.startsWith('.') && !selector.includes('[') && !selector.includes(' ')) {
     return node.className.split(/\s+/).includes(selector.slice(1))
@@ -139,8 +163,8 @@ function matchesSelector(node: FakeNode, selector: string): boolean {
   if (attribute !== null) {
     const key = attribute[1] as string
     const expected = attribute[2]
-    const dataKey = key.startsWith('data-') ? key.slice(5) : undefined
-    const value = dataKey !== undefined ? node.dataset[dataKey] : node.attrs[key]
+    const dataKey = key.startsWith('data-') ? toCamelCase(key.slice(5)) : undefined
+    const value = node.attrs[key] ?? (dataKey !== undefined ? node.dataset[dataKey] : undefined)
     return expected === undefined ? value !== undefined : value === expected
   }
   return false
@@ -173,8 +197,23 @@ export function installFakeDom(): {
     createTextNode(text: string): FakeNode {
       return makeText(text)
     },
-    querySelectorAll(): FakeNode[] {
-      return []
+    querySelectorAll(selector: string): FakeNode[] {
+      const roots = new Set<FakeNode>([documentShim.body, ...registry.values()])
+      const seen = new Set<FakeNode>()
+      const out: FakeNode[] = []
+      for (const root of roots) {
+        if (matchesSelector(root, selector) && !seen.has(root)) {
+          seen.add(root)
+          out.push(root)
+        }
+        for (const match of root.querySelectorAll(selector)) {
+          if (!seen.has(match)) {
+            seen.add(match)
+            out.push(match)
+          }
+        }
+      }
+      return out
     },
   }
 

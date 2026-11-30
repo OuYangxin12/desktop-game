@@ -19,6 +19,7 @@ import {
   CredentialResolver,
   SEAT_OR_GM,
   isCredentialRef,
+  normalizeProviderBaseUrl,
   validateModelRouting,
   type ModelProfile,
   type ModelRoutingConfig,
@@ -102,11 +103,12 @@ function normalizeIncoming(input: unknown): {
         details: { index, field: 'profiles' },
       }])
     }
+    const kind = raw.kind as ModelProfile['kind']
     profiles.push({
       id: String(raw.id ?? ''),
-      kind: raw.kind as ModelProfile['kind'],
+      kind,
       ...(raw.displayName === undefined ? {} : { displayName: String(raw.displayName) }),
-      baseUrl: String(raw.baseUrl ?? ''),
+      baseUrl: normalizeProviderBaseUrl(kind, String(raw.baseUrl ?? '')),
       model: String(raw.model ?? ''),
       apiKeyRef: String(raw.apiKeyRef ?? ''),
       ...(raw.maxTokens === undefined || raw.maxTokens === null ? {} : { maxTokens: Number(raw.maxTokens) }),
@@ -114,6 +116,7 @@ function normalizeIncoming(input: unknown): {
       ...(raw.contextWindow === undefined || raw.contextWindow === null
         ? {}
         : { contextWindow: Number(raw.contextWindow) }),
+      ...(raw.headers === undefined ? {} : { headers: raw.headers as Record<string, string> }),
     })
   }
 
@@ -136,7 +139,9 @@ function normalizeIncoming(input: unknown): {
       throw new ModelConfigError([{ code: 'ERR_MODEL_CONFIG_INVALID_FIELD', message: 'credentials must be an object' }])
     }
     for (const [ref, value] of Object.entries(credentialsInput)) {
-      if (typeof value !== 'string' || value.length === 0) continue
+      if (typeof value !== 'string') continue
+      const cleaned = value.trim().replace(/^bearer\s+/i, '').trim()
+      if (cleaned.length === 0) continue
       if (!isCredentialRef(ref)) {
         throw new ModelConfigError([{
           code: 'ERR_CREDENTIAL_STORE_INVALID',
@@ -144,7 +149,7 @@ function normalizeIncoming(input: unknown): {
           details: { ref },
         }])
       }
-      credentials[ref] = value
+      credentials[ref] = cleaned
     }
   }
 
@@ -313,7 +318,10 @@ export class ModelConfigService {
       throw new ModelConfigError([{ code: 'ERR_MODEL_CONFIG_EMPTY', message: 'configure a model before starting a match' }])
     }
     const routing: ModelRoutingConfig = {
-      profiles: stored.profiles,
+      profiles: stored.profiles.map((p) => ({
+        ...p,
+        baseUrl: normalizeProviderBaseUrl(p.kind, p.baseUrl),
+      })),
       defaultProfileId: stored.defaultProfileId,
       ...(stored.roleOverrides === undefined ? {} : { roleOverrides: stored.roleOverrides }),
     }

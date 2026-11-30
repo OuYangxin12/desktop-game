@@ -24,6 +24,7 @@ import {
 } from './types.ts'
 
 const PROFILE_ID_PATTERN = /^[A-Za-z0-9._-]{1,64}$/
+const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
 const MAX_MESSAGE_TOKENS = 1_000_000
 const MAX_TIMEOUT_MS = 600_000
 
@@ -44,6 +45,36 @@ export interface NormalizedRouting {
   credentialRefs: string[]
   deepseekProfileId: string | null
   openaiProfiles: NormalizedProfile[]
+}
+
+/**
+ * Normalize provider `baseUrl` by trimming whitespace, stripping redundant
+ * trailing slashes, and stripping endpoint suffixes (`.../chat/completions` for
+ * `openai-compatible`, `.../messages` for `deepseek-official`) that callers
+ * commonly paste instead of the API root URL.
+ */
+export function normalizeProviderBaseUrl(kind: ModelProviderKind, baseUrl: string): string {
+  const trimmed = baseUrl.trim()
+  if (trimmed.length === 0) return trimmed
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return trimmed
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return trimmed
+  }
+  let pathname = parsed.pathname.replace(/\/+$/, '')
+  if (kind === 'openai-compatible') {
+    pathname = pathname.replace(/\/chat\/completions$/i, '')
+  } else if (kind === 'deepseek-official') {
+    pathname = pathname.replace(/\/messages$/i, '')
+  }
+  pathname = pathname.replace(/\/+$/, '')
+  parsed.pathname = pathname || '/'
+  const normalized = parsed.toString()
+  return parsed.pathname === '/' && !parsed.search && !parsed.hash ? normalized.slice(0, -1) : normalized
 }
 
 function invalidField(profileId: string, field: string, reason: string): AgentRuntimeError {
@@ -97,6 +128,19 @@ function assertProfileShape(profile: ModelProfile): void {
       throw invalidField(profile.id, 'contextWindow', 'use a positive integer')
     }
   }
+  if (profile.headers !== undefined) {
+    if (typeof profile.headers !== 'object' || profile.headers === null || Array.isArray(profile.headers)) {
+      throw invalidField(profile.id, 'headers', 'must be a string-to-string map')
+    }
+    for (const [key, value] of Object.entries(profile.headers)) {
+      if (!HEADER_NAME_PATTERN.test(key)) {
+        throw invalidField(profile.id, 'headers', `invalid HTTP header name "${key}"`)
+      }
+      if (typeof value !== 'string' || /[\r\n]/.test(value)) {
+        throw invalidField(profile.id, 'headers', `header "${key}" must be a single-line string`)
+      }
+    }
+  }
 }
 
 /** Build the DSH provider route key for one profile; `deepseek-official` is fixed by its adapter. */
@@ -140,7 +184,17 @@ export function validateModelRouting(
   const usedRoutes = new Set<string>()
   const normalized: NormalizedProfile[] = []
   const deepseekProfiles: ModelProfile[] = []
-  for (const profile of config.profiles) {
+  for (const rawProfile of config.profiles) {
+    const normalizedHeaders = rawProfile.headers === undefined
+      ? undefined
+      : Object.fromEntries(
+        Object.entries(rawProfile.headers).map(([k, v]) => [k.trim(), v.trim()]),
+      )
+    const profile: ModelProfile = {
+      ...rawProfile,
+      baseUrl: normalizeProviderBaseUrl(rawProfile.kind, rawProfile.baseUrl),
+      ...(normalizedHeaders === undefined ? {} : { headers: normalizedHeaders }),
+    }
     if (profile.kind === 'deepseek-official') deepseekProfiles.push(profile)
     const providerRoute = providerRouteFor(profile, usedRoutes)
     usedRoutes.add(providerRoute)

@@ -48,6 +48,8 @@ export interface ModelProfile {
   timeoutMs?: number
   /** Optional context window advertised to the gateway. */
   contextWindow?: number
+  /** Optional static HTTP headers forwarded to `openai-compatible` providers (no secrets). */
+  headers?: Record<string, string>
 }
 
 /** User-facing model configuration contract (`ModelRoutingConfig` in the design). */

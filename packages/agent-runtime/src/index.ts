@@ -9,6 +9,7 @@
 export * from './types.ts'
 export { AgentRuntimeError, AgentTurnError, errorCodeOf, type AgentRuntimeErrorCode } from './errors.ts'
 export {
+  normalizeProviderBaseUrl,
   validateModelRouting,
   profileById,
   adapterNameFor,
